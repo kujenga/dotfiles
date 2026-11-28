@@ -21,15 +21,45 @@ while getopts 'oOh' opt; do
             ;;
 
         ?|h)
-            echo "Usage: $(basename $0) [-a] [-b] [-c arg]"
+            echo "Usage: $(basename "$0") [-o|-O] [file ...]"
+            echo "  (default)  Sync files from \$HOME into this repository"
+            echo "  -o         Copy missing files from this repository to \$HOME"
+            echo "  -O         Overwrite files in \$HOME from this repository"
+            echo "  file ...   Optional paths relative to home/ (e.g. vimrc, home/vimrc, config/zed)"
             exit 1
             ;;
     esac
 done
 shift "$(($OPTIND -1))"
 
-# Sync all files in the repo home/ directory already.
-for f in $(cd $R && find home -type f -not -name ".*" -not -name "README.md" | cut -c6-); do
+files=()
+if [ "$#" -gt 0 ]; then
+    for arg in "$@"; do
+        # Normalize leading ./, home/, and . so vimrc, .vimrc, and home/vimrc all work.
+        norm="${arg#./}"
+        norm="${norm#home/}"
+        norm="${norm#.}"
+        norm="${norm%/}"
+
+        if [ -f "$R/home/$norm" ]; then
+            files+=("$norm")
+        elif [ -d "$R/home/$norm" ]; then
+            while IFS= read -r f; do
+                files+=("$f")
+            done < <(cd "$R" && find "home/$norm" -type f -not -name ".*" -not -name "README.md" | cut -c6-)
+        else
+            echo "Error: '$arg' not found in $R/home/" >&2
+            exit 1
+        fi
+    done
+else
+    # Sync all files in the repo home/ directory already.
+    while IFS= read -r f; do
+        files+=("$f")
+    done < <(cd "$R" && find home -type f -not -name ".*" -not -name "README.md" | cut -c6-)
+fi
+
+for f in "${files[@]}"; do
     # Copy the "." version from the home directory. We omit the "." here to
     # make the times in the repo easier to work with.
     live="$HOME/.$f"

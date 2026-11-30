@@ -9,8 +9,9 @@ Personal dotfiles repository, used to track local configuration across machines.
 
 ## Layout
 
+- `home/` mirrors `$HOME` with leading dots stripped (e.g. `home/agents/skills/` ↔ `~/.agents/skills/`).
 - `install.sh` intended to be run on new machines
-- `sync.sh` utility to manage dotfiles on existing machines, copying them out of and into this repo.
+- `sync.sh` copies tracked files between `$HOME` and `home/` (`./sync.sh [path]` pulls into `home/`; `-o` copies missing files out; `-O` overwrites `$HOME`).
 
 ## References
 

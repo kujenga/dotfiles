@@ -1,6 +1,6 @@
 ---
 name: consult
-description: "Consult external coding agents and frontier models (OpenAI Codex, Google Antigravity/agy, and pi for Gemini 4 Argon, GPT-6 Astra, Grok, Kimi, GLM, Qwen) for a second opinion, code review, or any custom question. Runs them via CLI and reports back. Use when the user says consult, second opinion, external review, ask codex/antigravity/agy/pi/gemini/argon/grok, or mentions /consult."
+description: "Consult external coding agents and frontier models (OpenAI Codex, Google Antigravity/agy, and pi for Gemini 4 Neon/Carbon, GPT-6.2 Astra, Grok, Kimi, GLM, Qwen) for a second opinion, code review, or any custom question. Runs them via CLI and reports back. Use when the user says consult, second opinion, external review, ask codex/antigravity/agy/pi/gemini/neon/carbon/grok, or mentions /consult."
 allowed-tools:
   - Bash
   - Read
@@ -21,7 +21,7 @@ the current changes, but the user can ask any agent any custom question.
 |-----|-------|-----|---------|
 | `codex` | OpenAI Codex | `codex` | [agents/codex.md](agents/codex.md) |
 | `agy` | Google Antigravity | `agy` | [agents/agy.md](agents/agy.md) |
-| `pi` | pi, a multi-provider CLI (Gemini 4 Argon, GPT-6 Astra, Grok, open-weights models) | `pi` | [agents/pi.md](agents/pi.md) |
+| `pi` | pi, a multi-provider CLI (Gemini 4 Neon, GPT-6.2 Astra, Grok, open-weights models) | `pi` | [agents/pi.md](agents/pi.md) |
 
 Each agent file is self-contained: it documents how to invoke that CLI for both
 review and free-form consultation, plus its error handling. To add an agent,
@@ -47,11 +47,11 @@ drop a new `agents/<key>.md` following the same shape and list it above.
    scope, and a custom question/focus. Only ask about what's missing.
 
 2. **Pick the agent(s).** If the user named an agent or a model (or "both"/"all"),
-   use it. A model name maps to its agent: Gemini 4 Argon, Astra, Grok, Kimi,
+   use it. A model name maps to its agent: Gemini 4 Neon or Carbon, Astra, Grok, Kimi,
    GLM or Qwen → `pi` with that model (see [agents/pi.md](agents/pi.md#models)).
    If they named none, ask with `AskUserQuestion` (header "Agent", multiSelect):
    - "Codex (Recommended)" → `codex`
-   - "Gemini 4 Argon (pi)" → `pi` with `argon`
+   - "Gemini 4 Neon (pi)" → `pi` with `neon`
    - "Antigravity (agy)" → `agy`
    - "Other pi model" → `pi`, then they pick a key from the pi models table
 
@@ -189,7 +189,7 @@ user isn't blocked.
 ## Antigravity (<MODEL>)
 <findings>
 
-## pi: Gemini 4 Argon
+## pi: Gemini 4 Neon
 <findings>
 
 **Agreement:** …   **Divergence:** …
@@ -228,8 +228,8 @@ User: consult codex on the uncommitted changes
 → agent=codex, scope=uncommitted known → ask mode (+ context) → preview
 → foreground/background → run
 
-User: ask gemini 4 argon to challenge the design of my branch
-→ agent=pi, model=argon, scope=branch, mode=adversarial → preview → run → present
+User: ask gemini 4 neon to challenge the design of my branch
+→ agent=pi, model=neon, scope=branch, mode=adversarial → preview → run → present
 
 User: ask agy whether this retry logic could deadlock
 → agent=agy, custom question, attach relevant diff → (likely foreground) → present verbatim

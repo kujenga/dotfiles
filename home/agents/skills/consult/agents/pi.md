@@ -2,7 +2,7 @@
 
 `pi` is a provider-agnostic coding agent, so one CLI reaches frontier models
 from many vendors. Use it for models the other agents can't reach, Gemini 4
-Argon above all. Run it non-interactively with **all tools disabled**, so the
+Neon above all. Run it non-interactively with **all tools disabled**, so the
 model only sees what we send it.
 
 ## Models
@@ -12,8 +12,9 @@ the logged-in providers offer.
 
 | Key | Model | `--model` | Notes |
 |-----|-------|-----------|-------|
-| `argon` | Gemini 4 Argon | `google/gemini-4-argon` | Default for pi. Google API key route. Fallback: `openrouter/google/gemini-4-argon` (its max output is much higher, 943.7K vs 32.8K, so use it for very long answers too) |
-| `astra` | GPT-6 Astra | `openai/gpt-6-astra` | OpenAI's top frontier tier. Codex covers the everyday `-sol` models |
+| `neon` | Gemini 4 Neon | `google/gemini-4-neon` | Default for pi: tops Carbon on the Artificial Analysis index at `xhigh`, faster and cheaper per task. Google API key route. Fallback: `openrouter/google/gemini-4-neon` (its max output is much higher, 943.7K vs 65.5K, so use it for very long answers too) |
+| `carbon` | Gemini 4 Carbon | `google/gemini-4-carbon` | Slower, but still leads on the hardest reasoning (CritPt). Thinking tops out at `high`. Same OpenRouter fallback pattern |
+| `astra` | GPT-6.2 Astra | `openai/gpt-6.2-astra` | OpenAI's top frontier tier. Codex covers the everyday `-sol` models |
 | `grok` | Grok | `xai/grok-4.7` | |
 | `kimi` | Kimi (open weights) | `fireworks/accounts/fireworks/routers/kimi-latest` | Fireworks `*-latest` routers track new releases on their own |
 | `glm` | GLM (open weights) | `fireworks/accounts/fireworks/routers/glm-latest` | |
@@ -39,7 +40,7 @@ prompt_file="$(mktemp)"; out_file="$(mktemp)"
   printf '\n---\n'
 } > "$prompt_file"
 
-pi -p --model google/gemini-4-argon --thinking high \
+pi -p --model google/gemini-4-neon --thinking high \
   --no-tools --no-session --no-context-files --no-extensions --no-skills --no-mcp --offline \
   @"$prompt_file" "Follow the instructions in the attached file." \
   > "$out_file" 2>&1
@@ -60,7 +61,7 @@ SKILL.md → Scope Helpers).
   questions.
 - **Several models:** run one Bash call per model in the same response
   (parallel), each writing its own `$out_file`, and title each result with
-  its model, e.g. `## pi: Gemini 4 Argon`.
+  its model, e.g. `## pi: Gemini 4 Neon`.
 - **Background:** add `run_in_background: true`, then `Read` `$out_file` when
   the job completes.
 
@@ -78,6 +79,6 @@ prompt file.
 |-------|--------|
 | `pi: command not found` | `npm i -g @earendil-works/pi-coding-agent` |
 | "No models available" / auth error for a provider | Tell user to log in: run `pi`, then `/login`, or set that provider's API key env var |
-| Argon fails on `google/` (quota, region, key) | Retry with `openrouter/google/gemini-4-argon`; log the fallback |
+| Gemini fails on `google/` (quota, region, key) | Retry the same model via `openrouter/google/...`; log the fallback |
 | Model not found | `pi update` to refresh model catalogs, then `pi --list-models <search>` |
 | Timeout | Narrow the scope, or lower `--thinking` |

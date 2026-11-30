@@ -59,7 +59,8 @@ Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>"
 ```
 
 ## Attribution
-If using AI/agentic tools to generate commits, attribute appropriately:
+If using AI/agentic tools to generate commits, include the model name (not just the harness or tool name):
 ```
-Co-Authored-By: <Tool Name> <email-or-identifier>
+Co-Authored-By: <Model or Tool (Model)> <email-or-identifier>
 ```
+If the active model isn't in your prompt context, check the harness environment (e.g., `$PI_MODEL` / `$PI_PROVIDER`).

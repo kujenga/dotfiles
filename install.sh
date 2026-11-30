@@ -90,6 +90,10 @@ fi
 # ~/.zshrc from this repo is already in place for it to keep.
 "${DIR}/sync.sh" -o
 
+# Ensure ~/.gitconfig exists so `git config --global` writes machine-local
+# settings there instead of modifying the tracked ~/.config/git/config.
+touch ~/.gitconfig
+
 install_oh_my_zsh
 
 setup_vim

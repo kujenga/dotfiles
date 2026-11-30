@@ -11,6 +11,12 @@ ssh-keygen -o -a 100 -t ed25519
 ```
 - Clone this repository into `~/Developer/dotfiles`
 - Run `./install.sh` from within that cloned repository
+- Configure machine-local Git settings in `~/.gitconfig` (shared Git settings live in `~/.config/git/config` and are overridden by `~/.gitconfig`):
+```sh
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+git config --global user.signingkey "<key>"
+```
 
 ## Directories
 

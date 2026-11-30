@@ -5,7 +5,7 @@ description: |
   memory, skills, settings — so the next session goes better. Biased toward pruning and
   sharpening over adding: context is a budget, a stale instruction is worse than a missing
   one, and finding nothing worth changing is a valid outcome. Use when asked to reflect,
-  capture learnings, improve your setup, or review what could have gone better. Claude should
+  capture learnings, improve your setup, or review what could have gone better. The agent should
   also invoke this near the end of a session that generated learnings worth keeping, rather
   than waiting to be asked: repeated corrections or heavy back-and-forth, an assumption that
   proved wrong, a doc or skill that didn't match reality, something rediscovered that an
@@ -48,9 +48,9 @@ corrections the human actually made. Reserve *always* and *never* for things tha
 |---|---|---|
 | Repo agent docs | `AGENTS.md`, `CLAUDE.md`, nested per-directory | Team-shared conventions, commands, gotchas |
 | Personal overrides | `CLAUDE.local.md`, `.claude/settings.local.json` | Machine- or user-specific bits |
-| Global instructions | `~/.claude/CLAUDE.md` | Cross-project facts and preferences |
+| Global instructions | `~/.agents/AGENTS.md` | Cross-project facts and preferences |
 | Memory | the memory directory named in the session context, plus its `MEMORY.md` index | Durable facts, feedback, project state |
-| Skills | `~/.claude/skills/`, project skill directories | Repeatable workflows — fix stale steps, split bloat, delete dead ones |
+| Skills | `~/.agents/skills/`, project skill directories | Repeatable workflows — fix stale steps, split bloat, delete dead ones |
 | Harness | `settings.json` permissions and hooks | Permission friction, "always do X after Y" |
 
 Each learning lands on exactly one surface — the narrowest one that covers the cases. If
@@ -83,6 +83,6 @@ approval and expect to be cut down.
 
 **Apply minimally.** Read the target first and update in place rather than appending a
 near-duplicate. Show the diffs. Ask before committing repo files; personal files under
-`~/.claude/` need no ceremony.
+`~/.agents/` or `~/.claude/` need no ceremony.
 
 Close with what changed, what you deliberately left out, and what's still unknown.

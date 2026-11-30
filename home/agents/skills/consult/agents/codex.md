@@ -76,7 +76,7 @@ codex exec \
   -c model_reasoning_effort='"xhigh"' \
   --sandbox read-only \
   --ephemeral \
-  --output-schema ~/.claude/skills/consult/references/codex-review-schema.json \
+  --output-schema ~/.agents/skills/consult/references/codex-review-schema.json \
   -o "$output_file" \
   - < "$prompt_file" \
   > /dev/null 2>"$stderr_log"

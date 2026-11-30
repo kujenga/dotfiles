@@ -37,7 +37,7 @@ drop a new `agents/<key>.md` following the same shape and list it above.
 ## When NOT to Use
 
 - No external CLI is installed / authenticated (see error table)
-- You want *Claude's own* review or answer — just answer directly
+- You want *your own* review or answer — just answer directly
 - The task requires the external agent to **modify** files. This skill is
   read-only by design; consultation, not delegation.
 

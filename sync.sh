@@ -59,7 +59,38 @@ else
     done < <(cd "$R" && find home -type f -not -name ".*" -not -name "README.md" | cut -c6-)
 fi
 
+sync_link() {
+    local target="$1"
+    local link="$2"
+
+    case "$DIRECTION" in
+        out)
+            if [ ! -e "$link" ] && [ ! -L "$link" ]; then
+                echo "Linking: $link -> $target"
+                mkdir -p "$(dirname "$link")"
+                ln -s "$target" "$link"
+            else
+                echo "File already present: $link"
+            fi
+            ;;
+        overwrite)
+            echo "Linking: $link -> $target"
+            mkdir -p "$(dirname "$link")"
+            rm -rf "$link"
+            ln -s "$target" "$link"
+            ;;
+    esac
+}
+
+sync_agents_md=false
+sync_agents_skills=false
+
 for f in "${files[@]}"; do
+    case "$f" in
+        agents/AGENTS.md) sync_agents_md=true ;;
+        agents/skills/*) sync_agents_skills=true ;;
+    esac
+
     # Copy the "." version from the home directory. We omit the "." here to
     # make the times in the repo easier to work with.
     live="$HOME/.$f"
@@ -93,3 +124,15 @@ for f in "${files[@]}"; do
 
     esac
 done
+
+# Point agent-specific instruction and skill paths at ~/.agents/ so all agents
+# share a single source of truth in $HOME.
+if [ "$sync_agents_md" = true ]; then
+    sync_link "../.agents/AGENTS.md" "$HOME/.claude/CLAUDE.md"
+    sync_link "../../.agents/AGENTS.md" "$HOME/.pi/agent/AGENTS.md"
+    sync_link "../.agents/AGENTS.md" "$HOME/.codex/AGENTS.md"
+fi
+
+if [ "$sync_agents_skills" = true ]; then
+    sync_link "../.agents/skills" "$HOME/.claude/skills"
+fi

@@ -1,6 +1,6 @@
 ---
 name: consult
-description: "Consult external coding agents and frontier models (OpenAI Codex, Google Antigravity/agy, and pi for Gemini 4 Neon/Carbon, GPT-6.2 Astra, Grok, Kimi, GLM, Qwen) for a second opinion, code review, or any custom question. Runs them via CLI and reports back. Use when the user says consult, second opinion, external review, ask codex/antigravity/agy/pi/gemini/neon/carbon/grok, or mentions /consult."
+description: "Consult external coding agents and frontier models (OpenAI Codex, Claude Code, Google Antigravity/agy, and pi for Gemini 4 Neon/Carbon, GPT-6.2 Astra, Grok, Kimi, GLM, Qwen) for a second opinion, code review, or any custom question. Runs them via CLI and reports back. Use when the user says consult, second opinion, external review, ask codex/claude/antigravity/agy/pi/gemini/neon/carbon/grok, or mentions /consult."
 allowed-tools:
   - Bash
   - Read
@@ -20,6 +20,7 @@ the current changes, but the user can ask any agent any custom question.
 | Key | Agent | CLI | Details |
 |-----|-------|-----|---------|
 | `codex` | OpenAI Codex | `codex` | [agents/codex.md](agents/codex.md) |
+| `claude` | Anthropic Claude Code | `claude` | [agents/claude.md](agents/claude.md) |
 | `agy` | Google Antigravity | `agy` | [agents/agy.md](agents/agy.md) |
 | `pi` | pi, a multi-provider CLI (Gemini 4 Neon, GPT-6.2 Astra, Grok, open-weights models) | `pi` | [agents/pi.md](agents/pi.md) |
 
@@ -47,10 +48,13 @@ drop a new `agents/<key>.md` following the same shape and list it above.
    scope, and a custom question/focus. Only ask about what's missing.
 
 2. **Pick the agent(s).** If the user named an agent or a model (or "both"/"all"),
-   use it. A model name maps to its agent: Gemini 4 Neon or Carbon, Astra, Grok, Kimi,
-   GLM or Qwen → `pi` with that model (see [agents/pi.md](agents/pi.md#models)).
-   If they named none, ask with `AskUserQuestion` (header "Agent", multiSelect):
+   use it. A model name maps to its agent: Claude / Opus / Sonnet → `claude`;
+   Gemini 4 Neon or Carbon, Astra, Grok, Kimi, GLM or Qwen → `pi` with that
+   model (see [agents/pi.md](agents/pi.md#models)).
+   If they named none, ask with `AskUserQuestion` (header "Agent", multiSelect,
+   omitting whichever agent/model you are already running as):
    - "Codex (Recommended)" → `codex`
+   - "Claude (claude)" → `claude` (when host is not Claude)
    - "Gemini 4 Neon (pi)" → `pi` with `neon`
    - "Antigravity (agy)" → `agy`
    - "Other pi model" → `pi`, then they pick a key from the pi models table
@@ -186,6 +190,9 @@ user isn't blocked.
 ## Codex (<MODEL>)
 <findings>
 
+## Claude (<MODEL>)
+<findings>
+
 ## Antigravity (<MODEL>)
 <findings>
 
@@ -197,10 +204,10 @@ user isn't blocked.
 
 ## Safety
 
-- All invocations are **read-only**: Codex runs `--sandbox read-only`; agy is
-  fed the diff as text so it needs no tool calls and can't edit files; pi runs
-  with `--no-tools`. Never
-  pass write-sandbox or `--dangerously-*` flags for a consult.
+- All invocations are **read-only**: Codex runs `--sandbox read-only`; Claude
+  runs `--tools ""`; agy is fed the diff as text so it needs no tool calls and
+  can't edit files; pi runs with `--no-tools`. Never pass write-sandbox or
+  `--dangerously-*` flags for a consult.
 - Don't let a consulted agent's output drive file changes on its own — surface
   it to the user; they decide what to act on.
 
@@ -209,6 +216,7 @@ user isn't blocked.
 | Error | Action |
 |-------|--------|
 | `codex: command not found` | Tell user: `npm i -g @openai/codex` |
+| `claude: command not found` | Tell user: `npm i -g @anthropic-ai/claude-code` |
 | `agy: command not found` | Tell user: install Antigravity CLI (`agy`) |
 | `pi: command not found` | Tell user: `npm i -g @earendil-works/pi-coding-agent` |
 | Auth / not-logged-in | Tell user to authenticate that CLI (`codex login`, etc.) |

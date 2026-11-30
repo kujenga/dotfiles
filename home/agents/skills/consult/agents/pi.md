@@ -21,8 +21,8 @@ the logged-in providers offer.
 | `qwen` | Qwen Max (open weights) | `fireworks/accounts/fireworks/routers/qwen-max-latest` | |
 
 Anything else in `pi --list-models` works the same way (`openrouter/...`
-covers most vendors). Don't consult Claude models through pi: that's just
-asking yourself.
+covers most vendors). Use the dedicated `claude` agent for Claude models, and
+skip consulting whichever model you are already running as.
 
 ## Invocation
 

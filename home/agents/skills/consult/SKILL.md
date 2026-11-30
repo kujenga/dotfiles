@@ -20,8 +20,8 @@ the current changes, but the user can ask any agent any custom question.
 | Key | Agent | CLI | Details |
 |-----|-------|-----|---------|
 | `codex` | OpenAI Codex | `codex` | [agents/codex.md](agents/codex.md) |
-| `claude` | Anthropic Claude Code | `claude` | [agents/claude.md](agents/claude.md) |
-| `agy` | Google Antigravity | `agy` | [agents/agy.md](agents/agy.md) |
+| `claude` | Anthropic Claude Code (Claude 5 series) | `claude` | [agents/claude.md](agents/claude.md) |
+| `agy` | Google Antigravity (Gemini 4 Hydrogen) | `agy` | [agents/agy.md](agents/agy.md) |
 | `pi` | pi, a multi-provider CLI (Gemini 4 Neon, GPT-6.2 Astra, Grok, open-weights models) | `pi` | [agents/pi.md](agents/pi.md) |
 
 Each agent file is self-contained: it documents how to invoke that CLI for both
@@ -208,6 +208,11 @@ user isn't blocked.
   runs `--tools ""`; agy is fed the diff as text so it needs no tool calls and
   can't edit files; pi runs with `--no-tools`. Never pass write-sandbox or
   `--dangerously-*` flags for a consult.
+- **Ask before deviating from defaults.** Never silently substitute a different
+  CLI, provider, or older/downgraded model when the intended agent is missing,
+  unauthenticated, or errors (e.g., never silently reroute a `claude` consult
+  to `agy` or fall back to an older model generation). Stop, report the error,
+  and ask the user for confirmation before taking any fallback path.
 - Don't let a consulted agent's output drive file changes on its own — surface
   it to the user; they decide what to act on.
 
@@ -219,11 +224,12 @@ user isn't blocked.
 | `claude: command not found` | Tell user: `npm i -g @anthropic-ai/claude-code` |
 | `agy: command not found` | Tell user: install Antigravity CLI (`agy`) |
 | `pi: command not found` | Tell user: `npm i -g @earendil-works/pi-coding-agent` |
-| Auth / not-logged-in | Tell user to authenticate that CLI (`codex login`, etc.) |
+| Auth / not-logged-in | Stop and tell the user to authenticate that CLI (`codex login`, `claude login`, etc.). Ask before switching CLIs or skipping |
+| Model unavailable / error | Stop and ask the user for confirmation before falling back to a different model, provider, or CLI |
 | Empty diff | Tell user there's nothing to review |
 | Very large diff (>2000 lines) | Warn and confirm before running |
 | Timeout | Inform user, suggest narrowing the scope |
-| One agent of several unavailable | Run the available ones, note the skip |
+| One agent of several unavailable | Run the available ones, note the skip, and ask before substituting another agent or model |
 
 ## Examples
 

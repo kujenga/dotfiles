@@ -79,6 +79,6 @@ prompt file.
 |-------|--------|
 | `pi: command not found` | `npm i -g @earendil-works/pi-coding-agent` |
 | "No models available" / auth error for a provider | Tell user to log in: run `pi`, then `/login`, or set that provider's API key env var |
-| Gemini fails on `google/` (quota, region, key) | Retry the same model via `openrouter/google/...`; log the fallback |
+| Gemini fails on `google/` (quota, region, key) | Ask the user before retrying the same model via `openrouter/google/...` |
 | Model not found | `pi update` to refresh model catalogs, then `pi --list-models <search>` |
 | Timeout | Narrow the scope, or lower `--thinking` |

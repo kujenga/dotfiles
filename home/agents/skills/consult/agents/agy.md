@@ -1,18 +1,21 @@
 # Antigravity (Google) — `agy`
 
 Independent review / consultation via Google's Antigravity CLI, run
-non-interactively in print mode. Backed by Gemini (and optionally Claude / OSS)
-models depending on the user's plan.
+non-interactively in print mode. Use this for Google's Gemini 4 Hydrogen tier;
+do **not** use `agy` as a fallback for Claude (it only exposes older Claude 4.6
+models, not the Claude 5 series).
 
 - **Model:** `gemini-4-hydrogen-xhigh`, the only Gemini 4 tier agy offers;
   Neon and Carbon go through pi. The suffix sets thinking effort
-  (`-low|-medium|-high|-xhigh`). `agy models` lists what the account has; drop
-  `--model` to use agy's default if this one is unavailable.
+  (`-low|-medium|-high|-xhigh`). `agy models` lists what the account has; ask
+  the user for confirmation before dropping `--model` or switching models if
+  this one is unavailable.
 
 - **Non-interactive flag:** `-p` / `--print` (alias `--prompt`) — runs one prompt
   and prints the response, then exits.
-- **Print timeout:** defaults to 5m; override with `--print-timeout` if needed.
-  Set `timeout: 600000` on the Bash call regardless.
+- **Print timeout:** defaults to `0s` (waits until completion); pass
+  `--print-timeout` if you want a hard cap. Set `timeout: 600000` on the Bash
+  call regardless.
 - **Read-only by design here:** feed the diff/context *as text in the prompt* so
   agy needs no tool calls and can't touch files. Do **not** pass
   `--dangerously-skip-permissions`.

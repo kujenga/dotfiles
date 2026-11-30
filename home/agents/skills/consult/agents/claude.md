@@ -4,8 +4,10 @@ Independent review / consultation via Anthropic's Claude Code CLI, run
 non-interactively in print mode with tools disabled. Useful when the host agent
 is a non-Claude model (e.g. `pi` on Gemini/GPT, or Codex).
 
-- **Model:** `opus` (alias for the latest Claude Opus; use `sonnet` for a
-  faster/cheaper pass, or pass a full model ID)
+- **Model:** Claude 5 series via Claude Code aliases — `opus` (default; latest
+  Claude 5 Opus), `sonnet` (faster/cheaper Claude 5 Sonnet), or `fable` / a full
+  Claude 5 model ID if requested. Do **not** fall back to Claude 4 models (e.g.
+  `claude-opus-4-6-thinking` on `agy`).
 - **Read-only & ephemeral:** `--tools ""` disables all tools so Claude only
   sees the prompt/diff we pipe in; `--no-session-persistence` avoids writing
   session files. Never pass `--dangerously-skip-permissions`.
@@ -62,6 +64,6 @@ added to the prompt file.
 | Error | Action |
 |-------|--------|
 | `claude: command not found` | Tell user to install Claude Code (`npm i -g @anthropic-ai/claude-code` or https://claude.ai/code) |
-| Auth / not logged in | Tell user to authenticate (`claude login`) |
+| Auth / not logged in | Stop and tell user to authenticate (`claude login`). Do **not** silently reroute to `agy` (which only has older Claude 4.6 models) or another CLI — ask the user how they want to proceed |
 | Nested session error (`CLAUDECODE` env var) | Only consult `claude` from a non-Claude host; if explicitly requested inside Claude Code, unset `CLAUDECODE` |
-| Timeout | Narrow the diff scope, or try `--model sonnet` |
+| Timeout | Narrow the diff scope, or ask the user before switching to `--model sonnet` |

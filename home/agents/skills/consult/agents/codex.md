@@ -3,7 +3,7 @@
 Independent review / consultation via OpenAI Codex, run non-interactively.
 
 - **Model:** `gpt-6.2-sol`
-- **Fallback model:** `gpt-6.1-sol` (if the primary errors, e.g. unavailable on the account)
+- **Fallback model:** `gpt-6.1-sol` (only after asking the user for confirmation if the primary errors)
 - **Reasoning effort:** `xhigh` for reviews
 - Always read-only: `--sandbox read-only`, `--ephemeral` (no session files).
 - Set `timeout: 600000` on the Bash call.
@@ -119,7 +119,7 @@ A unless you need structured JSON (B) or a non-review answer (C).
 | Error | Action |
 |-------|--------|
 | `codex: command not found` | `npm i -g @openai/codex` |
-| `model_not_found` / "not supported … ChatGPT account" | Often an outdated CLI (new models need a recent `codex`): suggest `brew upgrade codex` / `npm i -g @openai/codex`. Meanwhile retry with `-c model='"gpt-6.1-sol"'`; log the fallback |
+| `model_not_found` / "not supported … ChatGPT account" | Often an outdated CLI (new models need a recent `codex`): suggest `brew upgrade codex` / `npm i -g @openai/codex`. Ask the user before falling back to `-c model='"gpt-6.1-sol"'` |
 | `EPERM` / sandbox errors in logs | Expected — `codex exec` is sandboxed. Ignore. |
 | Empty/missing `$output_file` | Read `$stderr_log` to diagnose |
 | Timeout | Narrow the diff scope |

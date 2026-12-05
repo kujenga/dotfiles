@@ -1,0 +1,13 @@
+{
+  "lastChangelogVersion": "1.7.0",
+  "defaultProvider": "google",
+  "defaultModel": "gemini-4-neon",
+  "packages": [
+    "npm:@pi-archimedes/session-name",
+    "npm:pi-btw",
+    "npm:@earendil-works/pi-radius-web-search"
+  ],
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-side-chat\",\"scope\":\"user\"}": "0.4.0"
+  }
+}

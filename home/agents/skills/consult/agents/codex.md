@@ -2,8 +2,8 @@
 
 Independent review / consultation via OpenAI Codex, run non-interactively.
 
-- **Model:** `gpt-6.1-sol`
-- **Fallback model:** `gpt-6-sol` (only after asking the user for confirmation if the primary errors)
+- **Model:** `gpt-6.2-sol`
+- **Fallback model:** `gpt-6.1-sol` (only after asking the user for confirmation if the primary errors)
 - **Reasoning effort:** `xhigh` for reviews
 - Always read-only: `--sandbox read-only`, `--ephemeral` (no session files).
 - Set `timeout: 600000` on the Bash call.
@@ -17,7 +17,7 @@ Independent review / consultation via OpenAI Codex, run non-interactively.
 Codex has a purpose-built reviewer that returns clean findings to stdout:
 
 ```bash
-m=(-c model='"gpt-6.1-sol"' -c model_reasoning_effort='"xhigh"')
+m=(-c model='"gpt-6.2-sol"' -c model_reasoning_effort='"xhigh"')
 codex review "${m[@]}" --uncommitted            # working tree (staged + unstaged + untracked)
 codex review "${m[@]}" --base <branch>          # diff against a base branch
 codex review "${m[@]}" --commit <sha>           # a single commit
@@ -72,7 +72,7 @@ prompt_file="$(mktemp)"; output_file="$(mktemp)"; stderr_log="$(mktemp)"
 # ... write $prompt_file (instructions + diff) ...
 
 codex exec \
-  -c model='"gpt-6.1-sol"' \
+  -c model='"gpt-6.2-sol"' \
   -c model_reasoning_effort='"xhigh"' \
   --sandbox read-only \
   --ephemeral \
@@ -96,7 +96,7 @@ prompt_file="$(mktemp)"
 { printf '%s\n\n' '<the user question>'
   printf 'Context (diff to consider):\n---\n'; git diff HEAD; printf '\n---\n'; } > "$prompt_file"
 
-codex exec -c model='"gpt-6.1-sol"' --sandbox read-only --ephemeral \
+codex exec -c model='"gpt-6.2-sol"' --sandbox read-only --ephemeral \
   -o /tmp/codex-out.txt - < "$prompt_file" > /dev/null 2>/tmp/codex-err.txt
 ```
 
@@ -119,7 +119,7 @@ A unless you need structured JSON (B) or a non-review answer (C).
 | Error | Action |
 |-------|--------|
 | `codex: command not found` | `npm i -g @openai/codex` |
-| `model_not_found` / "not supported … ChatGPT account" | Often an outdated CLI (new models need a recent `codex`): suggest `brew upgrade codex` / `npm i -g @openai/codex`. Ask the user before falling back to `-c model='"gpt-6-sol"'` |
+| `model_not_found` / "not supported … ChatGPT account" | Often an outdated CLI (new models need a recent `codex`): suggest `brew upgrade codex` / `npm i -g @openai/codex`. Ask the user before falling back to `-c model='"gpt-6.1-sol"'` |
 | `EPERM` / sandbox errors in logs | Expected — `codex exec` is sandboxed. Ignore. |
 | Empty/missing `$output_file` | Read `$stderr_log` to diagnose |
 | Timeout | Narrow the diff scope |

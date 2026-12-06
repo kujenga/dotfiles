@@ -12,10 +12,10 @@ the logged-in providers offer.
 
 | Key | Model | `--model` | Notes |
 |-----|-------|-----------|-------|
-| `neon` | Gemini 3 Neon | `google/gemini-3-neon` | Default for pi: tops Carbon on the Artificial Analysis index at `xhigh`, faster and cheaper per task. Google API key route. Fallback: `openrouter/google/gemini-3-neon` (its max output is much higher, 943.7K vs 65.5K, so use it for very long answers too) |
+| `neon` | Gemini 4 Neon | `google/gemini-4-neon` | Default for pi: tops Carbon on the Artificial Analysis index at `xhigh`, faster and cheaper per task. Google API key route. Fallback: `openrouter/google/gemini-4-neon` (its max output is much higher, 943.7K vs 65.5K, so use it for very long answers too) |
 | `carbon` | Gemini 4 Carbon | `google/gemini-4-carbon` | Slower, but still leads on the hardest reasoning (CritPt). Thinking tops out at `high`. Same OpenRouter fallback pattern |
 | `astra` | GPT-6.2 Astra | `openai/gpt-6.2-astra` | OpenAI's top frontier tier. Codex covers the everyday `-sol` models |
-| `grok` | Grok | `xai/grok-4.5` | |
+| `grok` | Grok | `xai/grok-4.7` | |
 | `kimi` | Kimi (open weights) | `fireworks/accounts/fireworks/routers/kimi-latest` | Fireworks `*-latest` routers track new releases on their own |
 | `glm` | GLM (open weights) | `fireworks/accounts/fireworks/routers/glm-latest` | |
 | `qwen` | Qwen Max (open weights) | `fireworks/accounts/fireworks/routers/qwen-max-latest` | |
@@ -40,7 +40,7 @@ prompt_file="$(mktemp)"; out_file="$(mktemp)"
   printf '\n---\n'
 } > "$prompt_file"
 
-pi -p --model google/gemini-3-neon --thinking high \
+pi -p --model google/gemini-4-neon --thinking high \
   --no-tools --no-session --no-context-files --no-extensions --no-skills --no-mcp --offline \
   @"$prompt_file" "Follow the instructions in the attached file." \
   > "$out_file" 2>&1
@@ -61,7 +61,7 @@ SKILL.md → Scope Helpers).
   questions.
 - **Several models:** run one Bash call per model in the same response
   (parallel), each writing its own `$out_file`, and title each result with
-  its model, e.g. `## pi: Gemini 3 Neon`.
+  its model, e.g. `## pi: Gemini 4 Neon`.
 - **Background:** add `run_in_background: true`, then `Read` `$out_file` when
   the job completes.
 

@@ -5,6 +5,9 @@ on:
     # Mondays 15:00 UTC
     - cron: "0 15 * * 1"
   workflow_dispatch:
+  # TEMPORARY: test-only trigger, never merged.
+  push:
+    branches: [test/consult-models-ci]
 
 permissions:
   contents: write

@@ -1,6 +1,6 @@
 ---
 name: consult
-description: "Consult external coding agents and frontier models (OpenAI Codex, Claude Code, Google Antigravity/agy, and pi for Gemini 4 Neon/Carbon, GPT-6.2 Astra, Grok, Kimi, GLM, Qwen) for a second opinion, code review, or any custom question. Runs them via CLI and reports back. Use when the user says consult, second opinion, external review, ask codex/claude/antigravity/agy/pi/gemini/neon/carbon/grok, or mentions /consult."
+description: "Consult external coding agents and frontier models (OpenAI Codex, Claude Code, Google Antigravity/agy, and pi for Gemini 3 Neon/Carbon, GPT-6.2 Astra, Grok, Kimi, GLM, Qwen) for a second opinion, code review, or any custom question. Runs them via CLI and reports back. Use when the user says consult, second opinion, external review, ask codex/claude/antigravity/agy/pi/gemini/neon/carbon/grok, or mentions /consult."
 allowed-tools:
   - Bash
   - Read
@@ -22,7 +22,7 @@ the current changes, but the user can ask any agent any custom question.
 | `codex` | OpenAI Codex | `codex` | [agents/codex.md](agents/codex.md) |
 | `claude` | Anthropic Claude Code (Claude 5 series) | `claude` | [agents/claude.md](agents/claude.md) |
 | `agy` | Google Antigravity (Gemini 4 Hydrogen) | `agy` | [agents/agy.md](agents/agy.md) |
-| `pi` | pi, a multi-provider CLI (Gemini 4 Neon, GPT-6.2 Astra, Grok, open-weights models) | `pi` | [agents/pi.md](agents/pi.md) |
+| `pi` | pi, a multi-provider CLI (Gemini 3 Neon, GPT-6.2 Astra, Grok, open-weights models) | `pi` | [agents/pi.md](agents/pi.md) |
 
 Each agent file is self-contained: it documents how to invoke that CLI for both
 review and free-form consultation, plus its error handling. To add an agent,
@@ -49,13 +49,13 @@ drop a new `agents/<key>.md` following the same shape and list it above.
 
 2. **Pick the agent(s).** If the user named an agent or a model (or "both"/"all"),
    use it. A model name maps to its agent: Claude / Opus / Sonnet → `claude`;
-   Gemini 4 Neon or Carbon, Astra, Grok, Kimi, GLM or Qwen → `pi` with that
+   Gemini 3 Neon or Carbon, Astra, Grok, Kimi, GLM or Qwen → `pi` with that
    model (see [agents/pi.md](agents/pi.md#models)).
    If they named none, ask with `AskUserQuestion` (header "Agent", multiSelect,
    omitting whichever agent/model you are already running as):
    - "Codex (Recommended)" → `codex`
    - "Claude (claude)" → `claude` (when host is not Claude)
-   - "Gemini 4 Neon (pi)" → `pi` with `neon`
+   - "Gemini 3 Neon (pi)" → `pi` with `neon`
    - "Antigravity (agy)" → `agy`
    - "Other pi model" → `pi`, then they pick a key from the pi models table
 
@@ -196,7 +196,7 @@ user isn't blocked.
 ## Antigravity (<MODEL>)
 <findings>
 
-## pi: Gemini 4 Neon
+## pi: Gemini 3 Neon
 <findings>
 
 **Agreement:** …   **Divergence:** …

@@ -5,7 +5,7 @@ Personal dotfiles repository, used to track local configuration across machines.
 ## Rules
 
 - Do not commit anything that appears in any way to be machine-specific, personal, or otherwise private information.
-- Never push to the remote, only the user may do that in this repo.
+- The assistant may push to the remote only with explicit human approval. Before pushing, it must review the outgoing commits, including their messages and full diffs, and verify that they contain no machine-specific, personal, sensitive, or otherwise private information.
 
 ## Layout
 

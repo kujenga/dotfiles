@@ -55,12 +55,16 @@ git commit -m "[scope]: message
 
 Optional body with context.
 
-Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>"
+Assisted-by: Pi:gemini-4-neon"
 ```
 
 ## Attribution
-If using AI/agentic tools to generate commits, include the model name (not just the harness or tool name):
+When AI/agentic tools contribute to a commit, keep the human contributor as the Git `Author` and add an `Assisted-by` trailer naming both the harness and model:
 ```
-Co-Authored-By: <Model or Tool (Model)> <email-or-identifier>
+Assisted-by: <Harness>:<model-id>
 ```
+For example, `Assisted-by: Pi:gemini-4-neon`. Use a stable model identifier where practical rather than only a marketing name. Recording both preserves useful provenance: the same model can behave differently across harnesses, and one harness can run many models.
+
+Do not use `Co-authored-by` for AI by default; reserve it for human co-authors. When contributing to another project, follow that project's attribution policy, which may require `Generated-by`, `Assisted-by`, `Co-authored-by`, or no trailer.
+
 If the active model isn't in your prompt context, check the harness environment (e.g., `$PI_MODEL` / `$PI_PROVIDER`).

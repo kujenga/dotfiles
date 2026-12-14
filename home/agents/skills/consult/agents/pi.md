@@ -14,7 +14,7 @@ the logged-in providers offer.
 |-----|-------|-----------|-------|
 | `neon` | Gemini 4 Neon | `google/gemini-4-neon` | Default for pi: tops Carbon on the Artificial Analysis index at `xhigh`, faster and cheaper per task. Google API key route. Fallback: `openrouter/google/gemini-4-neon` (its max output is much higher, 943.7K vs 65.5K, so use it for very long answers too) |
 | `carbon` | Gemini 4 Carbon | `google/gemini-4-carbon` | Slower, but still leads on the hardest reasoning (CritPt). Thinking tops out at `high`. Same OpenRouter fallback pattern |
-| `astra` | GPT-6.2 Astra | `openai/gpt-6.2-astra` | OpenAI's top frontier tier. Codex covers the everyday `-sol` models |
+| `astra` | GPT-6.3 Astra | `openai/gpt-6.3-astra` | OpenAI's top frontier tier. Codex covers the everyday `-sol` models |
 | `grok` | Grok | `xai/grok-4.7` | |
 | `kimi` | Kimi (open weights) | `fireworks/accounts/fireworks/routers/kimi-latest` | Fireworks `*-latest` routers track new releases on their own |
 | `glm` | GLM (open weights) | `fireworks/accounts/fireworks/routers/glm-latest` | |

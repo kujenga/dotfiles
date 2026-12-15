@@ -21,7 +21,8 @@ when the host agent is a non-Claude model (e.g. `pi` on Gemini/GPT, or Codex).
 ## Invocation
 
 Write the instructions and diff to a temp file and pipe it on stdin to
-`claude -p` (avoids `ARG_MAX` limits on large diffs):
+`claude -p` (avoids `ARG_MAX` limits on large diffs — and note that `--tools` is
+variadic, so always pipe prompts on stdin or place `--` before a positional prompt):
 
 ### Repo / design consult (default — strictly read-only tools)
 

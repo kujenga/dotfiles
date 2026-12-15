@@ -210,10 +210,10 @@ user isn't blocked.
 
 ## Safety
 
-- All invocations are **read-only** (no file edits or writes):
-  - **Codex:** runs `--sandbox read-only --ephemeral` (sandboxed read-only shell/file access).
-  - **Claude:** repo/design consults run with `--tools "Read,Grep,Glob,WebSearch,WebFetch" --permission-mode dontAsk --allowedTools "Read,Grep,Glob,WebSearch,WebFetch" --strict-mcp-config --setting-sources user` (no `Bash`/`Edit`/`Write`, no MCP servers, and no repo-defined `.claude/settings*.json` hooks); pure self-contained Q&A may use `--tools "" --strict-mcp-config --setting-sources user`.
-  - **pi:** repo/design consults run with `--tools read,grep,find,ls,radius_web_search,web_fetch` and `--no-extensions` plus explicit `-e` paths for only the read-only web search and fetch extensions (no `bash`/`edit`/`write`, and no unrelated extensions); pure self-contained Q&A uses `--no-tools`.
+- All invocations are **read-only** (no file edits or writes — see `agents/*.md` for exact flags):
+  - **Codex:** runs in an ephemeral read-only sandbox (sandboxed read-only shell/file access).
+  - **Claude:** repo/design consults allow only read/search/web built-ins with no `Bash`/`Edit`/`Write`, no MCP servers, and no repo-defined `.claude/settings*.json` hooks; pure self-contained Q&A disables tools entirely.
+  - **pi:** repo/design consults allow only read/search/web tools and isolate local extensions to only the read-only web search and fetch extensions (no `bash`/`edit`/`write`, and no unrelated extensions); pure self-contained Q&A disables tools entirely.
   - **agy:** fed the diff as text so it needs no tool calls and can't edit files.
   - Never pass write-sandbox or `--dangerously-*` flags for a consult.
 - **Trust boundary (read + web egress):** Read-only does not mean isolated —

@@ -10,9 +10,9 @@
 # Codex: `codex debug models` (bundled catalog, no auth). Primary and fallback
 #   become the two highest-priority "-sol" models.
 # pi: the catalog bundled with pi (no auth, see list_pi_models). Bumps every
-#   google/, openai/, xai/, and radius/ model pinned in pi.md independently so
-#   direct-provider updates never rewrite a radius/ pin before Radius serves it.
-#   The Fireworks "*-latest" routers track releases on their own.
+#   google/, openai/, anthropic/, xai/, and radius/ model pinned in pi.md
+#   independently so direct-provider updates never rewrite a radius/ pin before
+#   Radius serves it. The Fireworks "*-latest" routers track releases on their own.
 # agy: `agy models`, which needs a signed-in CLI, so it's skipped in CI.
 set -euo pipefail
 
@@ -39,20 +39,29 @@ display_of() {
   case "$id" in
     gemini-*) local n="${id#gemini-"$v"-}"; n="${n%%-*}"; echo "Gemini $v ${n^}" ;;
     gpt-*) local n="${id#gpt-"$v"-}"; echo "GPT-$v ${n^}" ;;
+    claude-fable-*) echo "Claude Fable ${v//-/.}" ;;
   esac
 }
 
 # Swap models across the skill. Placeholders first so a new value that equals
 # another old value (fallback <- old primary) isn't rewritten twice.
 olds=() news=()
+has_old() {
+  local x
+  for x in "${olds[@]-}"; do
+    [[ "$x" == "$1" ]] && return 0
+  done
+  return 1
+}
 queue() {
   [[ -n $1 && -n $2 && $1 != "$2" ]] || return 0
+  has_old "$1" && return 0
   # Never move a pin to an older version.
   [[ "$(printf '%s\n' "$(version_of "$1")" "$(version_of "$2")" | newest)" == "$(version_of "$2")" ]] || return 0
   olds+=("$1"); news+=("$2"); echo "$1 -> $2"
   local od nd
   od="$(display_of "$1")"; nd="$(display_of "$2")"
-  if [[ -n $od && -n $nd && $od != "$nd" ]]; then
+  if [[ -n $od && -n $nd && $od != "$nd" ]] && ! has_old "$od"; then
     olds+=("$od"); news+=("$nd"); echo "  $od -> $nd"
   fi
 }
@@ -121,21 +130,21 @@ queue "$(current "$codex_md" 'Fallback model')" "${sol[1]}"
 list_pi_models() {
   local tmp
   tmp="$(mktemp -d)"
-  env PI_CODING_AGENT_DIR="$tmp" GEMINI_API_KEY=x OPENAI_API_KEY=x XAI_API_KEY=x RADIUS_API_KEY=x \
+  env PI_CODING_AGENT_DIR="$tmp" GEMINI_API_KEY=x OPENAI_API_KEY=x ANTHROPIC_API_KEY=x XAI_API_KEY=x RADIUS_API_KEY=x \
     pi --offline --list-models | awk 'NR > 1 { print $1 "/" $2 }'
   rm -rf "$tmp"
 }
 
 if command -v pi >/dev/null && pi_models="$(list_pi_models)" && [[ -n $pi_models ]]; then
-  # Markdown table rows start with a leading `|`, so `$4` is the `--model` column
-  # (primary `radius/` pins) and `$5` is `Notes` (direct `google/`/`openai/`/`xai/`
-  # pins). Restricting `radius` to `$4` skips parenthetical alternatives like
-  # `radius/gpt-6.2-astra` and prose examples like `radius/...`.
+  # Markdown table rows start with a leading `|`, so `$4` is the `radius` (1st)
+  # column and `$5` is the `Direct` (2nd) column (`google/`/`openai/`/`anthropic/`/`xai/`).
+  # Restricting to `$4`/`$5` skips parenthetical alternatives like `radius/gpt-6.2-astra`
+  # and `openrouter/...` fallbacks in `$6`.
   radius_col="$(awk -F'|' '/^\|/ { print $4 }' "$pi_md")"
-  direct_cols="$(awk -F'|' '/^\|/ { print $4, $5 }' "$pi_md")"
-  for provider in google openai xai radius; do
+  direct_col="$(awk -F'|' '/^\|/ { print $5 }' "$pi_md")"
+  for provider in google openai anthropic xai radius; do
     catalog="$(sed -n "s|^$provider/||p" <<<"$pi_models")"
-    source_text="$direct_cols"
+    source_text="$direct_col"
     prefix=""
     if [[ $provider == radius ]]; then
       source_text="$radius_col"

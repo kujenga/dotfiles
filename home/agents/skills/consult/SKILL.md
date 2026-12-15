@@ -1,6 +1,6 @@
 ---
 name: consult
-description: "Consult external coding agents and frontier models (OpenAI Codex, Claude Code, Google Antigravity/agy, and pi for Gemini 4 Neon/Carbon, GPT-6.3 Astra, Claude Fable, Grok, Kimi, GLM, DeepSeek, Qwen) for a second opinion, code review, or any custom question. Runs them via CLI and reports back. Use when the user says consult, second opinion, external review, ask codex/claude/antigravity/agy/pi/gemini/neon/carbon/astra/fable/grok, or mentions /consult."
+description: "Consult external frontier models (GPT-6.2 Sol, GPT-6.3 Astra, Claude 5 Opus/Sonnet/Fable, Gemini 4 Neon/Carbon/Hydrogen, Grok, Kimi, GLM, DeepSeek, Qwen) via coding-agent CLIs (Codex, Claude Code, Antigravity/agy, pi) for a second opinion, code review, or any custom question. Use when the user says consult, second opinion, external review, ask codex/claude/antigravity/agy/pi/gemini/neon/carbon/hydrogen/sol/astra/fable/opus/grok, or mentions /consult."
 allowed-tools:
   - Bash
   - Read
@@ -12,20 +12,71 @@ allowed-tools:
 # Consult
 
 Shell out to external coding-agent CLIs to get an independent perspective from a
-different model. The default job is a **general second opinion / code review** of
-the current changes, but the user can ask any agent any custom question.
+different frontier model. The default job is a **general second opinion / code
+review** of the current changes, but the user can ask any model any custom
+question.
 
-## Available Agents
+## Models
 
-| Key | Agent | CLI | Details |
-|-----|-------|-----|---------|
-| `codex` | OpenAI Codex | `codex` | [agents/codex.md](agents/codex.md) |
-| `claude` | Anthropic Claude Code (Claude 5 series) | `claude` | [agents/claude.md](agents/claude.md) |
-| `agy` | Google Antigravity (Gemini 4 Hydrogen) | `agy` | [agents/agy.md](agents/agy.md) |
-| `pi` | pi, a multi-provider CLI (Radius + direct routes: Gemini 4 Neon, GPT-6.3 Astra, Claude Fable, Grok, open-weights models) | `pi` | [agents/pi.md](agents/pi.md) |
+Pick the **model(s)** first, then route each model through the highest-precedence
+available provider (see [Provider Precedence](#provider-precedence)). Skip
+consulting whichever model you are already running as.
+
+| Key | Model | Routes (in preference order) | Notes |
+|-----|-------|------------------------------|-------|
+| `sol` | GPT-6.2 Sol | `codex` → `pi` | OpenAI's everyday coding/review model (`codex` default) |
+| `astra` | GPT-6.3 Astra | `pi` (`codex` has `gpt-6.2-astra`) | OpenAI's top frontier tier |
+| `opus` | Claude 5 Opus | `claude` → `pi` | Anthropic's flagship Claude 5 (`sonnet` for faster/cheaper Claude 5 Sonnet) |
+| `fable` | Claude Fable 5.2 | `claude` → `pi` | Anthropic's Claude Fable 5 series |
+| `neon` | Gemini 4 Neon | `pi` | Google's top general tier; faster and cheaper than Carbon (`xhigh` capable) |
+| `carbon` | Gemini 4 Carbon | `pi` | Slower, leads hardest reasoning (CritPt); thinking tops out at `high` |
+| `hydrogen` | Gemini 4 Hydrogen | `agy` → `pi` | Google's Hydrogen tier (`agy` at `xhigh`, or via `pi`) |
+| `grok` | Grok (`grok-4.7`) | `pi` | xAI frontier model |
+| `kimi` | Kimi (open weights) | `pi` | `kimi-k3.1-pro` / Fireworks `kimi-latest` |
+| `glm` | GLM (open weights) | `pi` | `glm-5.4` / Fireworks `glm-latest` |
+| `deepseek` | DeepSeek (open weights) | `pi` | `deepseek-v4.1-flash` / Fireworks `deepseek-flash-latest` |
+| `qwen` | Qwen Max (open weights) | `pi` | Fireworks `qwen-max-latest` |
+
+Anything else in `pi --list-models` works the same way via `pi`.
+
+## Provider Precedence
+
+If the user explicitly names a CLI or provider (e.g. "via codex", "on pi", "via
+openrouter"), honor it. Otherwise resolve the route for each requested model in
+order:
+
+1. **Dedicated vendor CLI** — when it natively serves the requested model and is
+   installed and authenticated:
+   - `sol` (or `gpt-6.2-astra`) → `codex`
+   - `opus`, `sonnet`, `fable` → `claude` (never route Claude 5 to `agy`, which
+     only exposes older Claude 4.6)
+   - `hydrogen` → `agy`
+2. **`pi` multi-provider CLI** — for all other models, or when routing a model
+   through `pi`. Within `pi`, pick the **first authenticated provider** that
+   offers the model (verify with `pi --offline --list-models <search>`):
+   1. `radius/` — unified gateway when Radius is authenticated
+   2. Direct vendor provider — `google/`, `openai/`, `anthropic/`, `xai/`,
+      `fireworks/`
+   3. Aggregator fallback — `openrouter/...` (also useful for Gemini
+      Neon/Carbon when a very long answer needs OpenRouter's higher max output)
+
+Selecting the highest-precedence *authenticated* provider upfront is normal
+route resolution (so setups with or without Radius both work automatically).
+Once a route is selected, if it **errors at runtime** or **no route is
+authenticated** for the requested model, stop and ask before switching CLIs,
+providers, or models.
+
+## Available CLIs
+
+| Key | CLI | Role | Details |
+|-----|-----|------|---------|
+| `codex` | `codex` | OpenAI Codex (`sol`, `gpt-6.2-astra`) | [agents/codex.md](agents/codex.md) |
+| `claude` | `claude` | Anthropic Claude Code (`opus`, `sonnet`, `fable`) | [agents/claude.md](agents/claude.md) |
+| `agy` | `agy` | Google Antigravity (`hydrogen`) | [agents/agy.md](agents/agy.md) |
+| `pi` | `pi` | Multi-provider CLI (Radius, direct vendor APIs, OpenRouter) | [agents/pi.md](agents/pi.md) |
 
 Each agent file is self-contained: it documents how to invoke that CLI for both
-review and free-form consultation, plus its error handling. To add an agent,
+review and free-form consultation, plus its error handling. To add a CLI,
 drop a new `agents/<key>.md` following the same shape and list it above.
 
 ## When to Use
@@ -47,21 +98,19 @@ drop a new `agents/<key>.md` following the same shape and list it above.
 1. **Parse the request.** Pull out anything the user already gave: agent(s),
    scope, and a custom question/focus. Only ask about what's missing.
 
-2. **Pick the agent(s).** If the user named an agent or a model (or "both"/"all"),
-   use it. A model name maps to its agent: Claude / Fable / Opus / Sonnet → `claude`
-   (or `pi` via `radius/claude-*` when explicitly requested on pi);
-   Gemini 4 Neon or Carbon, GPT-6.3 Astra, Grok, Kimi, GLM, DeepSeek, or Qwen → `pi` with that
-   model (see [agents/pi.md](agents/pi.md#models)).
-   If they named none, ask with `AskUserQuestion` (header "Agent", multiSelect,
-   omitting whichever agent/model you are already running as):
-   - "Codex (Recommended)" → `codex`
-   - "Claude (claude)" → `claude` (when host is not Claude)
-   - "Gemini 4 Neon (pi)" → `pi` with `neon`
-   - "Antigravity (agy)" → `agy`
-   - "Other pi model" → `pi`, then they pick a key from the pi models table
+2. **Pick the model(s) and route.** If the user named model(s) or CLI(s) (or
+   "both"/"all"), map them via [Models](#models) and resolve each route using
+   [Provider Precedence](#provider-precedence).
+   If they named none, ask with `AskUserQuestion` (header "Model", multiSelect,
+   omitting whichever model you are already running as):
+   - "GPT-6.2 Sol — `codex` (Recommended)" → `sol`
+   - "Claude 5 Opus — `claude`" → `opus` (when host is not Claude)
+   - "Gemini 4 Neon — `pi`" → `neon`
+   - "GPT-6.3 Astra — `pi`" → `astra`
+   - "Other model" → pick any key from the [Models](#models) table (e.g. `fable`, `carbon`, `hydrogen`, `grok`, `kimi`, `glm`, `deepseek`, `qwen`)
 
-   Several selections → run them in parallel. Default to Codex when the user
-   clearly wants a review but doesn't care which.
+   Several selections → run them in parallel. Default to `sol` (`codex`) when
+   the user clearly wants a review but doesn't care which model.
 
 3. **Determine the job.**
    - **Default (no custom question):** a second-opinion review. Ask scope, mode,
@@ -213,7 +262,7 @@ user isn't blocked.
 - All invocations are **read-only** (no file edits or writes — see `agents/*.md` for exact flags):
   - **Codex:** runs in an ephemeral read-only sandbox (sandboxed read-only shell/file access).
   - **Claude:** repo/design consults allow only read/search/web built-ins with no `Bash`/`Edit`/`Write`, no MCP servers, and no repo-defined `.claude/settings*.json` hooks; pure self-contained Q&A disables tools entirely.
-  - **pi:** repo/design consults allow only read/search/web tools and isolate local extensions to only the read-only web search and fetch extensions (no `bash`/`edit`/`write`, and no unrelated extensions); pure self-contained Q&A disables tools entirely.
+  - **pi:** repo/design consults allow only read/search/web tools and isolate local extensions to only `web-fetch.ts` and (at most one) installed, authenticated read-only web search extension (no `bash`/`edit`/`write`, no browser-automation or unrelated extensions); pure self-contained Q&A disables tools entirely.
   - **agy:** fed the diff as text so it needs no tool calls and can't edit files.
   - Never pass write-sandbox or `--dangerously-*` flags for a consult.
 - **Trust boundary (read + web egress):** Read-only does not mean isolated —
@@ -223,11 +272,13 @@ user isn't blocked.
   consults only on trusted repositories; for untrusted code, drop web tools
   (`--tools read,grep,find,ls` / `--tools "Read,Grep,Glob"`) or use `--no-tools`
   / `--tools ""`.
-- **Ask before deviating from defaults.** Never silently substitute a different
-  CLI, provider, or older/downgraded model when the intended agent is missing,
-  unauthenticated, or errors (e.g., never silently reroute a `claude` consult
-  to `agy` or fall back to an older model generation). Stop, report the error,
-  and ask the user for confirmation before taking any fallback path.
+- **Ask before falling back on error.** Initial provider selection follows
+  [Provider Precedence](#provider-precedence) among authenticated routes for the
+  same model. Never silently substitute a different CLI, provider, or
+  older/downgraded model when the chosen route errors or no route is
+  authenticated (e.g., never silently reroute a `claude` consult to `agy` or
+  fall back to an older model generation). Stop, report the error, and ask the
+  user for confirmation before taking any fallback path.
 - Don't let a consulted agent's output drive file changes on its own — surface
   it to the user; they decide what to act on.
 

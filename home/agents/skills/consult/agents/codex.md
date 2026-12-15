@@ -3,7 +3,7 @@
 Independent review / consultation via OpenAI Codex, run non-interactively.
 
 - **Model:** `gpt-6.2-sol`
-- **Astra option:** `gpt-6.2-astra` (frontier Astra tier available in Codex alongside `gpt-6.2-sol`; pass `-c model='"gpt-6.2-astra"'` when requested. For `gpt-6.3-astra`, use `pi` on `radius/gpt-6.3-astra` until Codex adds it to `codex debug models`)
+- **Astra option:** `gpt-6.2-astra` (frontier Astra tier available in Codex alongside `gpt-6.2-sol`; pass `-c model='"gpt-6.2-astra"'` when requested. For `gpt-6.3-astra`, use `pi` via [agents/pi.md](pi.md) (`radius/gpt-6.3-astra` or `openai/gpt-6.3-astra`) until Codex adds it to `codex debug models`)
 - **Fallback model:** `gpt-6.1-sol` (only after asking the user for confirmation if the primary errors)
 - **Reasoning effort:** `xhigh` for reviews
 - Always read-only: `--sandbox read-only`, `--ephemeral` (no session files).

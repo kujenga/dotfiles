@@ -1,45 +1,32 @@
 # pi — multi-provider frontier models
 
-`pi` is a provider-agnostic coding agent, so one CLI reaches frontier models
-across vendors via `radius/`, direct vendor routes (`google/`, `openai/`,
-`anthropic/`, `xai/`, `fireworks/`), and `openrouter/`.
-For repo/design consults, run it non-interactively with a **strictly read-only
-tool allowlist** (local `read,grep,find,ls`, `web_fetch`, and at most one
-read-only web search tool — never `bash`, `edit`, or `write`). Reserve
-`--no-tools` for pure self-contained Q&A that needs neither repo inspection nor
-web lookups.
+Non-interactive read-only consultation via `pi` across `radius/`, direct vendor
+APIs (`google/`, `openai/`, `anthropic/`, `xai/`, `fireworks/`), and
+`openrouter/`.
 
 ## Models & Provider Precedence
 
-Pick the **model** first, then select the **first authenticated provider** that
-offers it in precedence order:
-
-1. **`radius/`** — unified billing/gateway when Radius is authenticated
-2. **Direct vendor** — `google/`, `openai/`, `anthropic/`, `xai/`, `fireworks/`
-3. **Fallback** — `openrouter/...` (also useful for Gemini Neon/Carbon when a
-   very long answer needs OpenRouter's 943.7K max output vs 65.5K direct)
-
-Check which providers are authenticated for a model offline with
-`pi --offline --list-models <search>` (it only lists models from authenticated
-providers, without touching the network or printing secrets).
+Pick the first authenticated provider for the requested model per
+`SKILL.md → Provider Precedence` (`radius/` → direct vendor → `openrouter/...`).
+Check authenticated providers offline with `pi --offline --list-models <search>`
+(lists only authenticated providers, with no network calls or secret output).
 
 | Key | Model | `radius` (1st) | Direct (2nd) | Fallback (3rd) / Notes |
 |-----|-------|----------------|--------------|------------------------|
-| `neon` | Gemini 4 Neon | `radius/gemini-4-neon` | `google/gemini-4-neon` | `openrouter/google/gemini-4-neon` (943.7K max out). Default for `pi`; faster/cheaper than Carbon, `xhigh` capable |
-| `carbon` | Gemini 4 Carbon | `radius/gemini-4-carbon` | `google/gemini-4-carbon` | `openrouter/google/gemini-4-carbon`. Leads hardest reasoning (CritPt); thinking tops out at `high` |
-| `hydrogen` | Gemini 4 Hydrogen | `radius/gemini-4-hydrogen` | `google/gemini-4-hydrogen` | Prefer `agy` when available; use `pi` when routing via `pi` |
-| `astra` | GPT-6.3 Astra | `radius/gpt-6.3-astra` | `openai/gpt-6.3-astra` | OpenAI's top frontier tier (`radius/gpt-6.2-astra` also available). `codex` covers `-sol` |
-| `sol` | GPT-6.2 Sol | `radius/gpt-6.2-sol` | `openai/gpt-6.2-sol` | Prefer `codex` when available; use `pi` when routing via `pi` |
-| `opus` | Claude 5 Opus | `radius/claude-opus-5-5` | `anthropic/claude-opus-5-5` | Prefer `claude` CLI when available; use `pi` when requested |
-| `fable` | Claude Fable 5.2 | `radius/claude-fable-5-2` | `anthropic/claude-fable-5-2` | Prefer `claude` CLI when available; use `pi` when requested |
+| `neon` | Gemini 4 Neon | `radius/gemini-4-neon` | `google/gemini-4-neon` | `openrouter/google/gemini-4-neon` (943.7K max out vs 65.5K direct) |
+| `carbon` | Gemini 4 Carbon | `radius/gemini-4-carbon` | `google/gemini-4-carbon` | `openrouter/google/gemini-4-carbon`; thinking tops out at `high` |
+| `hydrogen` | Gemini 4 Hydrogen | `radius/gemini-4-hydrogen` | `google/gemini-4-hydrogen` | |
+| `astra` | GPT-6.3 Astra | `radius/gpt-6.3-astra` | `openai/gpt-6.3-astra` | `radius/gpt-6.2-astra` also available |
+| `sol` | GPT-6.2 Sol | `radius/gpt-6.2-sol` | `openai/gpt-6.2-sol` | |
+| `opus` | Claude 5 Opus | `radius/claude-opus-5-5` | `anthropic/claude-opus-5-5` | |
+| `fable` | Claude Fable 5.2 | `radius/claude-fable-5-2` | `anthropic/claude-fable-5-2` | |
 | `grok` | Grok | `radius/grok-4.7` | `xai/grok-4.7` | |
-| `kimi` | Kimi (open weights) | `radius/kimi-k3.1-pro` | `fireworks/accounts/fireworks/routers/kimi-latest` | Fireworks `*-latest` tracks releases automatically |
-| `glm` | GLM (open weights) | `radius/glm-5.4` | `fireworks/accounts/fireworks/routers/glm-latest` | |
-| `deepseek` | DeepSeek (open weights) | `radius/deepseek-v4.1-flash` | `fireworks/accounts/fireworks/routers/deepseek-flash-latest` | |
-| `qwen` | Qwen Max (open weights) | — | `fireworks/accounts/fireworks/routers/qwen-max-latest` | Not currently on Radius |
+| `kimi` | Kimi | `radius/kimi-k3.1-pro` | `fireworks/accounts/fireworks/routers/kimi-latest` | Fireworks `*-latest` auto-tracks releases |
+| `glm` | GLM | `radius/glm-5.4` | `fireworks/accounts/fireworks/routers/glm-latest` | |
+| `deepseek` | DeepSeek | `radius/deepseek-v4.1-flash` | `fireworks/accounts/fireworks/routers/deepseek-flash-latest` | |
+| `qwen` | Qwen Max | — | `fireworks/accounts/fireworks/routers/qwen-max-latest` | Not currently on Radius |
 
-Anything else in `pi --list-models` works the same way. Skip consulting
-whichever model you are already running as.
+Anything else in `pi --list-models` works the same way.
 
 ## Web Tools Discovery (plugin-agnostic)
 
@@ -129,35 +116,17 @@ pi -p --model "$model" --thinking high \
   > "$out_file" 2>&1
 ```
 
-Then `Read` `$out_file`. Swap the first paragraph depending on the job, as in
-[agy.md](agy.md): the user's question verbatim for a custom question, plus a
-focus line for security/custom focus, or the adversarial design-challenge
-instruction. For branch/commit scope, use the matching diff command (see
-SKILL.md → Scope Helpers).
+Then `Read` `$out_file`. Swap the first paragraph per `SKILL.md → Review Modes`,
+and swap `git diff HEAD` for branch/commit scope per `SKILL.md → Scope Helpers`.
 
-- **Flags:** `--tools 'read,grep,find,ls,web_fetch,*search*,*Search*'` enforces
-  a strictly read-only allowlist (no `bash`, `edit`, or `write`).
-  `--no-extensions` combined with explicit `-e` paths loads only `web_fetch`
-  and (optionally) one read-only web search extension so unrelated local
-  extensions don't leak in. The other `--no-*` flags keep your local pi setup
-  (AGENTS.md/CLAUDE.md, skills, MCP servers) isolated. `--offline` skips
-  startup update checks; model calls and web tools still go out.
-- **Thinking:** `--thinking` takes `off|minimal|low|medium|high|xhigh|max`.
-  Use `high` for reviews and `xhigh`/`max` for adversarial or hard design
-  questions.
-- **Several models:** run one Bash call per model in the same response
-  (parallel), each writing its own `$out_file`, and title each result with
-  its model, e.g. `## pi: Gemini 4 Neon`.
-- **Background:** add `run_in_background: true`, then `Read` `$out_file` when
-  the job completes.
-
-Return the output verbatim and credit it to the model, not to "pi".
-
-## Follow-ups
-
-`--no-session` keeps consults ephemeral, so there is nothing to resume. For a
-follow-up, re-run with the earlier answer and the new question added to the
-prompt file.
+- **Isolation flags:** `--no-session --no-context-files --no-skills --no-mcp`
+  keep your local pi setup isolated; `--offline` skips startup update checks
+  (model calls and web tools still go out).
+- **Thinking:** `--thinking` takes `off|minimal|low|medium|high|xhigh|max`
+  (`high` for standard reviews; `xhigh`/`max` for adversarial/hard design).
+- **Parallel / background:** run one Bash call per model (each with its own
+  `$out_file`, adding `run_in_background: true` for background) and credit each
+  result to the model, e.g. `## pi: Gemini 4 Neon`.
 
 ## Error handling
 

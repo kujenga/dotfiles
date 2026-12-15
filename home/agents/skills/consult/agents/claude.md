@@ -56,31 +56,11 @@ claude -p --model opus --effort high --tools "" --strict-mcp-config --setting-so
   < "$prompt_file" > "$out_file" 2>&1
 ```
 
-Then `Read` `$out_file`. Swap the first paragraph depending on the job (see
-SKILL.md → Review Modes):
-
-- **Custom question** — replace it with the user's question verbatim.
-- **Security / Custom focus** — append a focus line to it.
-- **Adversarial** — replace it with the design-challenge instruction: *"You are a
-  skeptical senior reviewer. Do not just hunt for bugs — question whether this is
-  the right approach: interrogate the design choices, tradeoffs, and assumptions;
-  identify where it could fail or fail to scale, hidden coupling, and simpler
-  alternatives not taken. Cite file and line. End with a verdict on whether the
-  approach is sound and a confidence score 0–1. Review-only; propose no edits."*
-
-For **branch/commit** scope, replace `git diff HEAD` with the matching diff
-command (see SKILL.md Scope Helpers).
-
-- **Background:** add `run_in_background: true`, then `Read` `$out_file` when
-  the job completes.
-
-Return the output verbatim and attribute findings to Claude (`## Claude (<MODEL>)`).
-
-## Follow-ups
-
-`--no-session-persistence` keeps consults ephemeral, so there is nothing to
-resume. For a follow-up, re-run with the earlier answer and the new question
-added to the prompt file.
+Then `Read` `$out_file`. For custom questions, focus lines, or adversarial mode,
+swap the first paragraph per `SKILL.md → Review Modes`; for branch/commit scope,
+swap `git diff HEAD` per `SKILL.md → Scope Helpers`. For background runs, pass
+`run_in_background: true` and `Read` `$out_file` when done. Return output
+verbatim under `## Claude (<MODEL>)`.
 
 ## Error handling
 

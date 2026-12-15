@@ -68,16 +68,16 @@ providers, or models.
 
 ## Available CLIs
 
-| Key | CLI | Role | Details |
-|-----|-----|------|---------|
-| `codex` | `codex` | OpenAI Codex (`sol`, `gpt-6.2-astra`) | [agents/codex.md](agents/codex.md) |
-| `claude` | `claude` | Anthropic Claude Code (`opus`, `sonnet`, `fable`) | [agents/claude.md](agents/claude.md) |
-| `agy` | `agy` | Google Antigravity (`hydrogen`) | [agents/agy.md](agents/agy.md) |
-| `pi` | `pi` | Multi-provider CLI (Radius, direct vendor APIs, OpenRouter) | [agents/pi.md](agents/pi.md) |
+| Key | CLI | Details |
+|-----|-----|---------|
+| `codex` | `codex` | [agents/codex.md](agents/codex.md) |
+| `claude` | `claude` | [agents/claude.md](agents/claude.md) |
+| `agy` | `agy` | [agents/agy.md](agents/agy.md) |
+| `pi` | `pi` | [agents/pi.md](agents/pi.md) |
 
-Each agent file is self-contained: it documents how to invoke that CLI for both
-review and free-form consultation, plus its error handling. To add a CLI,
-drop a new `agents/<key>.md` following the same shape and list it above.
+Each agent file documents how to invoke that CLI and its CLI-specific errors
+(assuming `SKILL.md` has already been read). To add a CLI, drop a new
+`agents/<key>.md` following the same shape and list it above.
 
 ## When to Use
 
@@ -184,21 +184,18 @@ misses new files:
 
 ## Review Modes
 
-The review mode sets which prompt the agent runs with. Each `agents/<key>.md`
-carries the exact prompt text for both modes.
+Use these canonical instruction paragraphs as the first paragraph of the prompt
+(Codex structured JSON mode has its own OpenAI-trained prompt in
+[agents/codex.md](agents/codex.md)):
 
-- **Standard review** (default) — defect-finding: flag actionable issues that
-  impact correctness, security, performance, maintainability, or DX, with
-  `file:line` citations and an overall correctness verdict.
-- **Security focus / Custom focus** — the standard review prompt plus a focus
-  line ("Focus: …") steering it at one area (security, performance, error
-  handling, or whatever the user named).
-- **Adversarial — challenge the design** — a *different* job: instead of hunting
-  defects, question whether the chosen approach is the right one. Probe the
-  design choices, tradeoffs, and assumptions; identify where the design could
-  fail, what it implicitly depends on, and what simpler/alternative approaches
-  exist. Still **review-only** — propose nothing as an edit. Use the adversarial
-  prompt from the agent file rather than the defect prompt.
+- **Standard review** (default):
+  > You are reviewing a proposed code change. Report only actionable issues affecting correctness, security, performance, maintainability, or DX. Cite file and line for each. Do not modify any files; this is review-only.
+- **Security focus / Custom focus:** standard review prompt plus a focus line
+  (e.g. `Focus: security and auth boundaries.`).
+- **Adversarial — challenge the design:**
+  > You are a skeptical senior reviewer. Do not just hunt for bugs — question whether this is the right approach: interrogate the design choices, tradeoffs, and assumptions; identify where it could fail or fail to scale, hidden coupling, and simpler alternatives not taken. Cite file and line. End with a verdict on whether the approach is sound and a confidence score 0–1. Review-only; propose no edits.
+- **Custom question:** replace the instruction paragraph with the user's
+  question verbatim.
 
 ## Project Context
 
@@ -229,6 +226,9 @@ user isn't blocked.
   and present results then.
 - **Several agents in background:** launch each as its own background Bash call,
   each writing to its own temp file.
+- **Follow-ups:** `codex`, `claude`, and `pi` consults are ephemeral (no saved
+  session), so re-run with the earlier answer and follow-up question in the
+  prompt; `agy` supports native resume (`agy -c`).
 
 ## Output Handling
 
@@ -301,7 +301,7 @@ user isn't blocked.
 
 ```
 User: /consult
-→ ask agent + scope + mode (+ project context if CLAUDE.md exists)
+→ ask model + scope + mode (+ project context if CLAUDE.md exists)
 → preview diff → pick foreground/background → run → present
 
 User: consult codex on the uncommitted changes

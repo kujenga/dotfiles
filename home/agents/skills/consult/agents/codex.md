@@ -28,24 +28,13 @@ codex review "${m[@]}" --uncommitted "Focus on security and auth boundaries."  #
 Custom instructions can also be piped: `… | codex review -`. Return its stdout
 to the user; do not paraphrase.
 
-**Review modes** (see SKILL.md → Review Modes) map onto the custom-instructions
+**Review modes** (see `SKILL.md → Review Modes`) map onto the custom-instructions
 argument:
 
 - *Standard* — no extra instructions.
-- *Security / Custom focus* — pass a focus line, e.g. `"Focus on security and
-  auth boundaries."`
-- *Adversarial* — pass the adversarial prompt below as the instructions:
-  `codex review --uncommitted "$(cat <<'EOF' … EOF)"` (or use B/C with it).
-
-Adversarial prompt (use instead of the defect prompt for design-challenge mode):
-
-```
-You are acting as a skeptical senior reviewer challenging a proposed change. Do NOT just hunt for bugs.
-Question whether this is the right approach: interrogate the design choices, tradeoffs, and assumptions the change depends on.
-Identify where the design could fail or fail to scale, hidden coupling or implicit invariants, and simpler or alternative approaches that were not taken.
-For each point, explain the risk concretely and cite the affected file and line range.
-End with a verdict on whether the chosen approach is sound, with a confidence score between 0 and 1. Propose nothing as an edit — this is review-only.
-```
+- *Security / Custom focus* — pass a focus line, e.g. `"Focus on security and auth boundaries."`
+- *Adversarial* — pass the adversarial prompt from `SKILL.md → Review Modes` as
+  the instructions argument (or via `codex exec` in B/C).
 
 ## B. Structured findings (when you want parseable JSON)
 
@@ -101,19 +90,9 @@ codex exec -c model='"gpt-6.2-sol"' --sandbox read-only --ephemeral \
   -o /tmp/codex-out.txt - < "$prompt_file" > /dev/null 2>/tmp/codex-err.txt
 ```
 
-Read `/tmp/codex-out.txt` for the answer.
-
-## Diff generation
-
-| Scope | Command |
-|-------|---------|
-| Uncommitted (tracked) | `git diff HEAD` |
-| Uncommitted (untracked) | `git ls-files --others --exclude-standard`, then `git diff --no-index /dev/null <file>` per file |
-| Branch diff | `git diff <branch>...HEAD` |
-| Specific commit | `git diff <sha>~1..<sha>` |
-
-With `codex review` the diff is computed for you via the scope flags, so prefer
-A unless you need structured JSON (B) or a non-review answer (C).
+Read `/tmp/codex-out.txt` for the answer. For branch/commit/untracked diffs in
+B or C, see `SKILL.md → Scope Helpers` (`codex review` computes diffs itself via
+its scope flags, so prefer A unless you need structured JSON or custom Q&A).
 
 ## Error handling
 

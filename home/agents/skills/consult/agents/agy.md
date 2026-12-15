@@ -37,27 +37,13 @@ prompt="$(
 agy --model gemini-4-hydrogen-xhigh -p "$prompt"
 ```
 
-Swap the first paragraph depending on the job (see SKILL.md → Review Modes):
-
-- **Custom question** — replace it with the user's question verbatim.
-- **Security / Custom focus** — append a focus line to it.
-- **Adversarial** — replace it with the design-challenge instruction: *"You are a
-  skeptical senior reviewer. Do not just hunt for bugs — question whether this is
-  the right approach: interrogate the design choices, tradeoffs, and assumptions;
-  identify where it could fail or fail to scale, hidden coupling, and simpler
-  alternatives not taken. Cite file and line. End with a verdict on whether the
-  approach is sound and a confidence score 0–1. Review-only; propose no edits."*
-
-For **branch/commit** scope, replace `git diff HEAD` with the matching diff
-command (see SKILL.md Scope Helpers). Uncomment the project-context lines to
-include conventions.
-
-Return agy's stdout to the user; don't paraphrase. Attribute findings to
-Antigravity.
+Swap the first paragraph for custom/focus/adversarial jobs per
+`SKILL.md → Review Modes`, and swap `git diff HEAD` for branch/commit scope per
+`SKILL.md → Scope Helpers`. Return stdout verbatim under Antigravity.
 
 **Background:** redirect stdout to a temp file and pass `run_in_background:
-true`: `agy --model gemini-4-hydrogen-xhigh -p "$prompt" > "$out_file" 2>&1`. `Read` `$out_file` when the job
-completes.
+true`: `agy --model gemini-4-hydrogen-xhigh -p "$prompt" > "$out_file" 2>&1`,
+then `Read` `$out_file` when done.
 
 ## Caveats
 

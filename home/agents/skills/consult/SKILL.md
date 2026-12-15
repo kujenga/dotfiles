@@ -1,6 +1,6 @@
 ---
 name: consult
-description: "Consult external coding agents and frontier models (OpenAI Codex, Claude Code, Google Antigravity/agy, and pi for Gemini 4 Neon/Carbon, GPT-6.3 Astra, Grok, Kimi, GLM, Qwen) for a second opinion, code review, or any custom question. Runs them via CLI and reports back. Use when the user says consult, second opinion, external review, ask codex/claude/antigravity/agy/pi/gemini/neon/carbon/grok, or mentions /consult."
+description: "Consult external coding agents and frontier models (OpenAI Codex, Claude Code, Google Antigravity/agy, and pi for Gemini 4 Neon/Carbon, GPT-6.3 Astra, Claude Fable, Grok, Kimi, GLM, DeepSeek, Qwen) for a second opinion, code review, or any custom question. Runs them via CLI and reports back. Use when the user says consult, second opinion, external review, ask codex/claude/antigravity/agy/pi/gemini/neon/carbon/astra/fable/grok, or mentions /consult."
 allowed-tools:
   - Bash
   - Read
@@ -22,7 +22,7 @@ the current changes, but the user can ask any agent any custom question.
 | `codex` | OpenAI Codex | `codex` | [agents/codex.md](agents/codex.md) |
 | `claude` | Anthropic Claude Code (Claude 5 series) | `claude` | [agents/claude.md](agents/claude.md) |
 | `agy` | Google Antigravity (Gemini 4 Hydrogen) | `agy` | [agents/agy.md](agents/agy.md) |
-| `pi` | pi, a multi-provider CLI (Gemini 4 Neon, GPT-6.3 Astra, Grok, open-weights models) | `pi` | [agents/pi.md](agents/pi.md) |
+| `pi` | pi, a multi-provider CLI (Radius + direct routes: Gemini 4 Neon, GPT-6.3 Astra, Claude Fable, Grok, open-weights models) | `pi` | [agents/pi.md](agents/pi.md) |
 
 Each agent file is self-contained: it documents how to invoke that CLI for both
 review and free-form consultation, plus its error handling. To add an agent,
@@ -48,8 +48,9 @@ drop a new `agents/<key>.md` following the same shape and list it above.
    scope, and a custom question/focus. Only ask about what's missing.
 
 2. **Pick the agent(s).** If the user named an agent or a model (or "both"/"all"),
-   use it. A model name maps to its agent: Claude / Opus / Sonnet → `claude`;
-   Gemini 4 Neon or Carbon, Astra, Grok, Kimi, GLM or Qwen → `pi` with that
+   use it. A model name maps to its agent: Claude / Fable / Opus / Sonnet → `claude`
+   (or `pi` via `radius/claude-*` when explicitly requested on pi);
+   Gemini 4 Neon or Carbon, GPT-6.3 Astra, Grok, Kimi, GLM, DeepSeek, or Qwen → `pi` with that
    model (see [agents/pi.md](agents/pi.md#models)).
    If they named none, ask with `AskUserQuestion` (header "Agent", multiSelect,
    omitting whichever agent/model you are already running as):
@@ -114,6 +115,11 @@ git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null \
 | Uncommitted | `git diff HEAD` + untracked files | `git diff --stat HEAD` |
 | Branch diff | `git diff <branch>...HEAD` | `git diff --stat <branch>...HEAD` |
 | Specific commit | `git diff <sha>~1..<sha>` | `git diff --stat <sha>~1..<sha>` |
+
+*Note:* When read tools are enabled for a **branch diff** (`<branch>...HEAD`)
+or **specific commit** review, uncommitted working-tree files may differ from
+the target revision; tell the consulted model in the prompt to treat the
+attached diff as authoritative for the revision under review.
 
 Uncommitted scope **must include untracked files** — `git diff HEAD` alone
 misses new files:
@@ -204,10 +210,19 @@ user isn't blocked.
 
 ## Safety
 
-- All invocations are **read-only**: Codex runs `--sandbox read-only`; Claude
-  runs `--tools ""`; agy is fed the diff as text so it needs no tool calls and
-  can't edit files; pi runs with `--no-tools`. Never pass write-sandbox or
-  `--dangerously-*` flags for a consult.
+- All invocations are **read-only** (no file edits or writes):
+  - **Codex:** runs `--sandbox read-only --ephemeral` (sandboxed read-only shell/file access).
+  - **Claude:** repo/design consults run with `--tools "Read,Grep,Glob,WebSearch,WebFetch" --permission-mode dontAsk --allowedTools "Read,Grep,Glob,WebSearch,WebFetch" --strict-mcp-config --setting-sources user` (no `Bash`/`Edit`/`Write`, no MCP servers, and no repo-defined `.claude/settings*.json` hooks); pure self-contained Q&A may use `--tools "" --strict-mcp-config --setting-sources user`.
+  - **pi:** repo/design consults run with `--tools read,grep,find,ls,radius_web_search,web_fetch` and `--no-extensions` plus explicit `-e` paths for only the read-only web search and fetch extensions (no `bash`/`edit`/`write`, and no unrelated extensions); pure self-contained Q&A uses `--no-tools`.
+  - **agy:** fed the diff as text so it needs no tool calls and can't edit files.
+  - Never pass write-sandbox or `--dangerously-*` flags for a consult.
+- **Trust boundary (read + web egress):** Read-only does not mean isolated —
+  combining local file reads with unattended web tools (`WebFetch`/`web_fetch`)
+  means a prompt injection in untrusted code or fetched pages could attempt to
+  exfiltrate readable local files via URL parameters. Run default web-enabled
+  consults only on trusted repositories; for untrusted code, drop web tools
+  (`--tools read,grep,find,ls` / `--tools "Read,Grep,Glob"`) or use `--no-tools`
+  / `--tools ""`.
 - **Ask before deviating from defaults.** Never silently substitute a different
   CLI, provider, or older/downgraded model when the intended agent is missing,
   unauthenticated, or errors (e.g., never silently reroute a `claude` consult

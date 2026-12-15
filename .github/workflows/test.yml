@@ -1,0 +1,29 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+
+      # Pi extensions import host-provided packages (@earendil-works/pi-coding-agent,
+      # @earendil-works/pi-tui, typebox). Install a pinned CLI release globally so tests
+      # run deterministically against the real host APIs without a root package.json.
+      - name: Install pi host packages
+        run: npm install --global @earendil-works/pi-coding-agent@1.10.0
+
+      - name: Run test suite
+        run: ./tests/run.sh

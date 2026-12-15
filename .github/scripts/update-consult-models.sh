@@ -10,8 +10,9 @@
 # Codex: `codex debug models` (bundled catalog, no auth). Primary and fallback
 #   become the two highest-priority "-sol" models.
 # pi: the catalog bundled with pi (no auth, see list_pi_models). Bumps every
-#   google/, openai/ and xai/ model pinned in pi.md. The Fireworks "*-latest"
-#   routers track releases on their own.
+#   google/, openai/, xai/, and radius/ model pinned in pi.md independently so
+#   direct-provider updates never rewrite a radius/ pin before Radius serves it.
+#   The Fireworks "*-latest" routers track releases on their own.
 # agy: `agy models`, which needs a signed-in CLI, so it's skipped in CI.
 set -euo pipefail
 
@@ -26,17 +27,18 @@ current() { sed -n "s/^- \*\*$2:\*\* \`\([^\`]*\)\`.*/\1/p" "$1" | head -1; }
 
 newest() { sort -V | tail -1; }
 
-# The first version number in an id: gemini-4-neon -> 4, gpt-6.2-astra -> 6.2.
-version_of() { grep -oE '[0-9]+(\.[0-9]+)*' <<<"$1" | head -1; }
+# The first version number in an id: gemini-4-neon -> 4, gpt-6.2-astra -> 6.2,
+# claude-fable-5-2 -> 5-2.
+version_of() { grep -oE '[0-9]+([.-][0-9]+)*' <<<"$1" | head -1 || true; }
 
 # Prose name for an id, so "Gemini 4 Neon" moves along with gemini-4-neon.
 # Empty when the family has no fixed prose form.
 display_of() {
-  local v
-  v="$(version_of "$1")"
-  case "$1" in
-    gemini-*) local n="${1#gemini-"$v"-}"; n="${n%%-*}"; echo "Gemini $v ${n^}" ;;
-    gpt-*) local n="${1#gpt-"$v"-}"; echo "GPT-$v ${n^}" ;;
+  local id="${1#radius/}" v
+  v="$(version_of "$id")"
+  case "$id" in
+    gemini-*) local n="${id#gemini-"$v"-}"; n="${n%%-*}"; echo "Gemini $v ${n^}" ;;
+    gpt-*) local n="${id#gpt-"$v"-}"; echo "GPT-$v ${n^}" ;;
   esac
 }
 
@@ -60,26 +62,33 @@ apply() {
   ((${#olds[@]})) || return 0
   mapfile -t files < <(git -C "$root" ls-files -- "$skill")
   for i in "${!olds[@]}"; do
-    (cd "$root" && OLD="${olds[$i]}" TOK="@@MODEL$i@@" perl -pi -e 's/(?<![\w.-])\Q$ENV{OLD}\E(?![\w.-])/$ENV{TOK}/g' "${files[@]}")
+    # Never let a bare/direct-provider bump rewrite a `radius/`-prefixed pin;
+    # `radius/` pins are queued explicitly as `radius/<old> -> radius/<new>`.
+    if [[ "${olds[$i]}" == radius/* ]]; then
+      (cd "$root" && OLD="${olds[$i]}" TOK="@@MODEL$i@@" perl -pi -e 's/(?<![\w.-])\Q$ENV{OLD}\E(?![\w.-])/$ENV{TOK}/g' "${files[@]}")
+    else
+      (cd "$root" && OLD="${olds[$i]}" TOK="@@MODEL$i@@" perl -pi -e 's/(?<!radius\/)(?<![\w.-])\Q$ENV{OLD}\E(?![\w.-])/$ENV{TOK}/g' "${files[@]}")
+    fi
   done
   for i in "${!news[@]}"; do
     (cd "$root" && NEW="${news[$i]}" TOK="@@MODEL$i@@" perl -pi -e 's/\Q$ENV{TOK}\E/$ENV{NEW}/g' "${files[@]}")
   done
 }
 
-# bump <catalog> <pinned id>: queue the newest catalog id in the pin's family,
-# i.e. the same id with any version in place of the pinned one.
+# bump <catalog> <pinned id> [prefix]: queue the newest catalog id in the pin's
+# family, i.e. the same id with any version in place of the pinned one.
 bump() {
-  local catalog="$1" pin="$2" v pre post family new
+  local catalog="$1" pin="$2" prefix="${3:-}" v pre post family new
   v="$(version_of "$pin")"
+  [[ -n $v ]] || return 0
   pre="${pin%%"$v"*}"; post="${pin#*"$v"}"
-  family="^${pre//./\\.}[0-9.]+${post//./\\.}\$"
+  family="^${pre//./\\.}[0-9]+([.-][0-9]+)*${post//./\\.}\$"
   new="$(grep -E "$family" <<<"$catalog" | newest || true)"
   if [[ -z $new ]]; then
-    echo "no catalog model in the family of $pin, leaving it" >&2
+    echo "no catalog model in the family of $prefix$pin, leaving it" >&2
     return 0
   fi
-  queue "$pin" "$new"
+  queue "$prefix$pin" "$prefix$new"
 }
 
 # Report catalog families newer than anything pinned for that vendor, e.g. a
@@ -112,19 +121,29 @@ queue "$(current "$codex_md" 'Fallback model')" "${sol[1]}"
 list_pi_models() {
   local tmp
   tmp="$(mktemp -d)"
-  env PI_CODING_AGENT_DIR="$tmp" GEMINI_API_KEY=x OPENAI_API_KEY=x XAI_API_KEY=x \
+  env PI_CODING_AGENT_DIR="$tmp" GEMINI_API_KEY=x OPENAI_API_KEY=x XAI_API_KEY=x RADIUS_API_KEY=x \
     pi --offline --list-models | awk 'NR > 1 { print $1 "/" $2 }'
   rm -rf "$tmp"
 }
 
 if command -v pi >/dev/null && pi_models="$(list_pi_models)" && [[ -n $pi_models ]]; then
-  # `provider/id` pins in backticks; the leading backtick skips the
-  # openrouter/google/... fallbacks, which follow their google/ pin.
-  for provider in google openai xai; do
+  # Markdown table rows start with a leading `|`, so `$4` is the `--model` column
+  # (primary `radius/` pins) and `$5` is `Notes` (direct `google/`/`openai/`/`xai/`
+  # pins). Restricting `radius` to `$4` skips parenthetical alternatives like
+  # `radius/gpt-6.2-astra` and prose examples like `radius/...`.
+  radius_col="$(awk -F'|' '/^\|/ { print $4 }' "$pi_md")"
+  direct_cols="$(awk -F'|' '/^\|/ { print $4, $5 }' "$pi_md")"
+  for provider in google openai xai radius; do
     catalog="$(sed -n "s|^$provider/||p" <<<"$pi_models")"
-    pins="$(grep -oE "\`$provider/[^\`]+\`" "$pi_md" | tr -d '`' | sed "s|^$provider/||" | sort -u)"
+    source_text="$direct_cols"
+    prefix=""
+    if [[ $provider == radius ]]; then
+      source_text="$radius_col"
+      prefix="radius/"
+    fi
+    pins="$(grep -oE "\`$provider/[^\`]+\`" <<<"$source_text" | tr -d '`' | sed "s|^$provider/||" | grep -E '[0-9]' | sort -u || true)"
     while read -r pin; do
-      [[ -n $pin ]] && bump "$catalog" "$pin"
+      [[ -n $pin ]] && bump "$catalog" "$pin" "$prefix"
     done <<<"$pins"
     case "$provider" in
       google) mapfile -t -O "${#new_families[@]}" new_families < <(report_new_families "$catalog" gemini "$pins") ;;

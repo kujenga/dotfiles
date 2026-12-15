@@ -1,22 +1,29 @@
 # Claude Code (Anthropic) — `claude`
 
 Independent review / consultation via Anthropic's Claude Code CLI, run
-non-interactively in print mode with tools disabled. Useful when the host agent
-is a non-Claude model (e.g. `pi` on Gemini/GPT, or Codex).
+non-interactively in print mode with a **strictly read-only tool allowlist**
+for repo/design consults (and `--tools ""` for pure self-contained Q&A). Useful
+when the host agent is a non-Claude model (e.g. `pi` on Gemini/GPT, or Codex).
 
 - **Model:** Claude 5 series via Claude Code aliases — `opus` (default; latest
   Claude 5 Opus), `sonnet` (faster/cheaper Claude 5 Sonnet), or `fable` / a full
-  Claude 5 model ID if requested. Do **not** fall back to Claude 4 models (e.g.
-  `claude-opus-4-6-thinking` on `agy`).
-- **Read-only & ephemeral:** `--tools ""` disables all tools so Claude only
-  sees the prompt/diff we pipe in; `--no-session-persistence` avoids writing
-  session files. Never pass `--dangerously-skip-permissions`.
+  Claude 5 model ID (e.g. `claude-fable-5-2`) if requested. Do **not** fall back
+  to Claude 4 models (e.g. `claude-opus-4-6-thinking` on `agy`).
+- **Effort:** `--effort high` for standard reviews; `--effort xhigh` for
+  adversarial or hard design reviews.
+- **Read-only & ephemeral:**
+  - Repo/design consults: `--tools "Read,Grep,Glob,WebSearch,WebFetch" --permission-mode dontAsk --allowedTools "Read,Grep,Glob,WebSearch,WebFetch" --strict-mcp-config --setting-sources user` (no `Bash`, `Edit`, or `Write`; `dontAsk` prevents interactive permission prompts; `--strict-mcp-config` without `--mcp-config` disables configured MCP servers; `--setting-sources user` skips repository-defined `.claude/settings*.json` shell hooks).
+  - Pure self-contained Q&A (no repo or web inspection needed): `--tools "" --strict-mcp-config --setting-sources user`.
+  - `--no-session-persistence` avoids writing session files. Never pass
+    `--dangerously-skip-permissions`.
 - Set `timeout: 600000` on the Bash call.
 
 ## Invocation
 
 Write the instructions and diff to a temp file and pipe it on stdin to
 `claude -p` (avoids `ARG_MAX` limits on large diffs):
+
+### Repo / design consult (default — strictly read-only tools)
 
 ```bash
 prompt_file="$(mktemp)"; out_file="$(mktemp)"
@@ -29,7 +36,22 @@ prompt_file="$(mktemp)"; out_file="$(mktemp)"
   printf '\n---\n'
 } > "$prompt_file"
 
-claude -p --model opus --tools "" --no-session-persistence \
+claude -p --model opus --effort high \
+  --tools "Read,Grep,Glob,WebSearch,WebFetch" \
+  --permission-mode dontAsk \
+  --allowedTools "Read,Grep,Glob,WebSearch,WebFetch" \
+  --strict-mcp-config \
+  --setting-sources user \
+  --no-session-persistence \
+  < "$prompt_file" > "$out_file" 2>&1
+```
+
+Use `--effort xhigh` for adversarial design-challenge reviews.
+
+### Pure self-contained Q&A (no repo or web inspection)
+
+```bash
+claude -p --model opus --effort high --tools "" --strict-mcp-config --setting-sources user --no-session-persistence \
   < "$prompt_file" > "$out_file" 2>&1
 ```
 

@@ -113,7 +113,7 @@ Commit incrementally as each logical unit of work is completed — don't batch e
 - **Commit after completing each task or logical unit** (a new module, a bug fix, a config change)
 - **Group related changes** into a single commit (e.g., a model + its tests, a config fix across multiple files)
 - **Separate unrelated changes** into distinct commits (e.g., a housekeeping fix shouldn't be bundled with a feature)
-- **Absorb mistakes into the relevant commit** — if a commit introduced a typo or broke something *in its own changes*, amend it rather than creating a "fix typo" follow-up. Use `git commit --amend` for the most recent commit, or `git rebase -i` to fixup an earlier one. **Only amend when the fix is directly related to the commit being amended** — never fold unrelated changes into an existing commit, even if the user asks to amend. If the change is unrelated, make a separate commit.
+- **Absorb mistakes into the relevant commit** — if a commit introduced a typo or broke something *in its own changes*, or a review round surfaces fixes to an unmerged branch, fold them into the relevant logical commit rather than leaving "fix typo" or per-round "address review" follow-ups. Use `git commit --amend` for the most recent commit, or `git rebase -i` to fixup an earlier one. **Only amend when the fix is directly related to the commit being amended** — never fold unrelated changes into an existing commit, even if the user asks to amend. If the change is unrelated, make a separate commit.
 
 When creating commits, use the `/commit` skill for message formatting and command syntax.
 

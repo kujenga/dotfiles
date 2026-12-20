@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import * as http from "node:http";
+import { PassThrough } from "node:stream";
 import { after, before, describe, it } from "node:test";
 import * as zlib from "node:zlib";
 import { loadPiExtension } from "../helpers/load-pi-extension.mjs";
@@ -126,6 +127,9 @@ describe("URL & SSRF validation", () => {
       "::ffff:169.254.169.254",
       "::ffff:10.0.0.1",
       "::ffff:0:127.0.0.1",
+      "0:0:0:0:0:FFFF:7F00:1",
+      "fe80::1%lo0",
+      "garbage",
       "64:ff9b::127.0.0.1",
       "64:ff9b:1::1",
       "100::1",
@@ -232,6 +236,38 @@ describe("Pagination and truncation", () => {
     assert.equal(res.details.endLine, 2);
     assert.equal(res.details.truncated, false);
     assert.doesNotMatch(res.text, /Use offset=/u);
+    assert.ok(res.text.endsWith("---\na\n"), "should not emit an extra synthetic newline");
+
+    const page2 = formatPaginatedOutput({
+      url: "https://example.com/blank.txt",
+      finalUrl: "https://example.com/blank.txt",
+      status: 200,
+      mediaType: "text/plain",
+      fullText: "a\n\n",
+      offset: 2,
+      downloadTruncated: false,
+      extractedHtml: false,
+    });
+    assert.equal(page2.details.startLine, 2);
+    assert.equal(page2.details.endLine, 2);
+    assert.equal(page2.details.outputBytes, 0);
+    assert.equal(page2.details.truncated, false);
+  });
+
+  it("handles exact byte limit without false truncation", () => {
+    const exact = formatPaginatedOutput({
+      url: "https://example.com/exact.txt",
+      finalUrl: "https://example.com/exact.txt",
+      status: 200,
+      mediaType: "text/plain",
+      fullText: "abc\ndef\n",
+      maxBytes: 7,
+      downloadTruncated: false,
+      extractedHtml: false,
+    });
+    assert.equal(exact.details.endLine, 2);
+    assert.equal(exact.details.outputBytes, 7);
+    assert.equal(exact.details.truncated, false);
   });
 
   it("paginates multi-line files cleanly across offset/limit without looping", () => {
@@ -297,6 +333,22 @@ describe("Pagination and truncation", () => {
       extractedHtml: false,
     });
     assert.match(multi.text, /Use offset=2 for subsequent lines/u);
+
+    // Oversized line at offset > 1 should also truncate without suggesting a stuck offset.
+    const offsetHuge = formatPaginatedOutput({
+      url: "https://example.com/min2.js",
+      finalUrl: "https://example.com/min2.js",
+      status: 200,
+      mediaType: "application/javascript",
+      fullText: `header\n${hugeLine}\ntail\n`,
+      offset: 2,
+      downloadTruncated: false,
+      extractedHtml: false,
+    });
+    assert.equal(offsetHuge.details.startLine, 2);
+    assert.equal(offsetHuge.details.endLine, 2);
+    assert.equal(offsetHuge.details.truncated, true);
+    assert.match(offsetHuge.text, /Use offset=3 for subsequent lines/u);
   });
 
   it("sliceUtf8Bytes never splits multi-byte UTF-8 characters", () => {
@@ -448,6 +500,18 @@ describe("HTML extraction and charset decoding", () => {
       "<html><body><svg><style/><script/></svg><template><svg><style/></svg></template><p>After SVG</p></body></html>";
     assert.equal(htmlToText(svgSelfClose), "After SVG");
 
+    // Self-closing <title/> inside <svg> must not consume the real document <title>,
+    // and mismatched inner tags inside <template> must still recover at </template>.
+    assert.equal(
+      htmlToText("<html><head><svg><title/></svg><title>Real</title></head><body><p>Body</p></body></html>"),
+      "Title: Real\n\nBody",
+    );
+    assert.equal(
+      htmlToText("<html><body><template><noscript></template><p>After</p></body></html>"),
+      "After",
+    );
+    assert.equal(htmlToText("<?legacy><p>Visible</p>"), "Visible");
+
     // Lone UTF-16 surrogate numeric entities map to U+FFFD instead of emitting ill-formed surrogates.
     assert.equal(htmlToText("<p>&#xD800;ok</p>"), "\ufffdok");
   });
@@ -503,14 +567,22 @@ describe("HTML extraction and charset decoding", () => {
   });
 
   it("rejects premature stream closure instead of returning silent partial content", async () => {
-    const fakeRes = Object.assign(new EventEmitter(), {
-      complete: false,
-      destroy() {},
-    });
+    const fakeRes = new PassThrough();
     const promise = readBoundedBody(fakeRes, "", 1024, AbortSignal.timeout(5000));
-    fakeRes.emit("data", Buffer.from("partial body"));
-    fakeRes.emit("close"); // Closed before 'end' and with complete=false
+    fakeRes.write(Buffer.from("partial body"));
+    setTimeout(() => fakeRes.destroy(), 10);
     await assert.rejects(() => promise, /Response terminated prematurely/u);
+  });
+
+  it("rejects Object prototype keys passed as Content-Encoding without reading the body", async () => {
+    for (const encoding of ["constructor", "toString", "__proto__"]) {
+      const fakeRes = new PassThrough();
+      await assert.rejects(
+        () => readBoundedBody(fakeRes, encoding, 1024, AbortSignal.timeout(5000)),
+        /Unsupported Content-Encoding/u,
+      );
+      assert.equal(fakeRes.destroyed, true);
+    }
   });
 });
 
@@ -762,6 +834,62 @@ describe("Local HTTP integration tests (offline)", () => {
           });
           res.end(hugeRawCompressed);
           break;
+        case "/exact-cap":
+          res.writeHead(200, { "content-type": "text/plain" });
+          res.end("a".repeat(12_288));
+          break;
+        case "/corrupt-gzip-200":
+          res.writeHead(200, {
+            "content-type": "text/plain",
+            "content-encoding": "gzip",
+          });
+          res.end(Buffer.from("not-valid-gzip-bytes"));
+          break;
+        case "/truncated-gzip-200": {
+          const valid = zlib.gzipSync(Buffer.from("hello world\n"));
+          res.writeHead(200, {
+            "content-type": "text/plain",
+            "content-encoding": "gzip",
+          });
+          res.end(valid.subarray(0, valid.length - 6));
+          break;
+        }
+        case "/corrupt-huge-gzip":
+          res.writeHead(200, {
+            "content-type": "text/plain",
+            "content-encoding": "gzip",
+          });
+          res.end(Buffer.alloc(16_384, 0x41));
+          break;
+        case "/corrupt-gzip-then-stall":
+          res.writeHead(200, {
+            "content-type": "text/plain",
+            "content-encoding": "gzip",
+          });
+          res.write(Buffer.from("not-valid-gzip-bytes"));
+          setTimeout(() => {
+            if (!res.destroyed) res.end();
+          }, 3000).unref();
+          break;
+        case "/bomb-then-stall":
+          res.writeHead(200, {
+            "content-type": "text/plain",
+            "content-encoding": "gzip",
+          });
+          res.write(zlib.gzipSync(Buffer.from("a".repeat(32_768))));
+          setTimeout(() => {
+            if (!res.destroyed) res.end();
+          }, 3000).unref();
+          break;
+        case "/slow-body":
+          res.writeHead(200, { "content-type": "text/plain" });
+          res.write("first-chunk\n");
+          setTimeout(() => {
+            if (!res.destroyed) {
+              res.end("too late");
+            }
+          }, 3000).unref();
+          break;
         case "/slow":
           setTimeout(() => {
             if (!res.destroyed) {
@@ -984,5 +1112,47 @@ describe("Local HTTP integration tests (offline)", () => {
       () => tool.execute("19", { url: urlFor("/slow"), timeout_ms: 1000 }, undefined, undefined),
       /timed out/u,
     );
+    await assert.rejects(
+      () => tool.execute("20", { url: urlFor("/slow-body"), timeout_ms: 1000 }, undefined, undefined),
+      /timed out/u,
+    );
+  });
+
+  it("handles exact download cap without false truncation and rejects corrupt/truncated 200 gzip", async () => {
+    const exact = await tool.execute("21", { url: urlFor("/exact-cap") }, undefined, undefined);
+    assert.equal(exact.details.downloadTruncated, false);
+    assert.doesNotMatch(exact.content[0].text, /Download capped/u);
+
+    await assert.rejects(
+      () => tool.execute("22", { url: urlFor("/corrupt-gzip-200") }, undefined, undefined),
+      /incorrect header check/u,
+    );
+    await assert.rejects(
+      () => tool.execute("23", { url: urlFor("/truncated-gzip-200") }, undefined, undefined),
+      /unexpected end of file/u,
+    );
+    await assert.rejects(
+      () => tool.execute("24", { url: urlFor("/corrupt-huge-gzip") }, undefined, undefined),
+      /incorrect header check/u,
+    );
+    await assert.rejects(
+      () =>
+        tool.execute(
+          "24b",
+          { url: urlFor("/corrupt-gzip-then-stall"), timeout_ms: 1000 },
+          undefined,
+          undefined,
+        ),
+      /incorrect header check/u,
+    );
+
+    const bomb = await tool.execute(
+      "25",
+      { url: urlFor("/bomb-then-stall"), timeout_ms: 1000 },
+      undefined,
+      undefined,
+    );
+    assert.equal(bomb.details.downloadTruncated, true);
+    assert.match(bomb.content[0].text, /Download capped at 12\.0KB/u);
   });
 });

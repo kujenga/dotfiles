@@ -104,12 +104,27 @@ sync_link() {
 }
 
 sync_agents_md=false
-sync_agents_skills=false
+sync_skill_names=()
 
 for f in "${files[@]}"; do
     case "$f" in
         agents/AGENTS.md) sync_agents_md=true ;;
-        agents/skills/*) sync_agents_skills=true ;;
+        agents/skills/*/*)
+            skill="${f#agents/skills/}"
+            skill="${skill%%/*}"
+            seen=false
+            if [ "${#sync_skill_names[@]}" -gt 0 ]; then
+                for existing in "${sync_skill_names[@]}"; do
+                    if [ "$existing" = "$skill" ]; then
+                        seen=true
+                        break
+                    fi
+                done
+            fi
+            if [ "$seen" = false ]; then
+                sync_skill_names+=("$skill")
+            fi
+            ;;
     esac
 
     # Copy the "." version from the home directory. We omit the "." here to
@@ -147,15 +162,43 @@ for f in "${files[@]}"; do
 done
 
 # Point agent-specific instruction and skill paths at ~/.agents/ so all agents
-# share a single source of truth in $HOME.
-if [ "$sync_agents_md" = true ]; then
+# share a single source of truth in $HOME while keeping ~/.claude/skills/ as a
+# real directory (so Claude-only folders like synced/ don't pollute ~/.agents/skills/).
+if [ "$DIRECTION" != "in" ] && [ "$sync_agents_md" = true ]; then
     sync_link "../.agents/AGENTS.md" "$HOME/.claude/CLAUDE.md"
     sync_link "../../.agents/AGENTS.md" "$HOME/.pi/agent/AGENTS.md"
     sync_link "../.agents/AGENTS.md" "$HOME/.codex/AGENTS.md"
 fi
 
-if [ "$sync_agents_skills" = true ]; then
-    sync_link "../.agents/skills" "$HOME/.claude/skills"
+if [ "$DIRECTION" != "in" ] && [ "${#sync_skill_names[@]}" -gt 0 ]; then
+    claude_skills_dir="$HOME/.claude/skills"
+    if [ -L "$claude_skills_dir" ]; then
+        case "$DIRECTION" in
+            out)
+                echo "Error: refusing to create per-skill links through symlink '$claude_skills_dir' (migrate to a real directory or run -O)" >&2
+                link_failed=1
+                sync_skill_names=()
+                ;;
+            overwrite)
+                echo "Replacing legacy directory symlink: $claude_skills_dir"
+                if ! rm -f "$claude_skills_dir" || ! mkdir -p "$claude_skills_dir"; then
+                    echo "Error: failed to replace symlink '$claude_skills_dir' with a real directory" >&2
+                    link_failed=1
+                    sync_skill_names=()
+                fi
+                ;;
+        esac
+    elif [ -e "$claude_skills_dir" ] && [ ! -d "$claude_skills_dir" ]; then
+        echo "Error: refusing to use non-directory '$claude_skills_dir' for per-skill symlinks" >&2
+        link_failed=1
+        sync_skill_names=()
+    fi
+
+    if [ "${#sync_skill_names[@]}" -gt 0 ]; then
+        for skill in "${sync_skill_names[@]}"; do
+            sync_link "../../.agents/skills/$skill" "$claude_skills_dir/$skill"
+        done
+    fi
 fi
 
 exit "$link_failed"

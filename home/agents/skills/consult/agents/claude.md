@@ -6,7 +6,7 @@ for repo/design consults (and `--tools ""` for pure self-contained Q&A). Useful
 when the host agent is a non-Claude model (e.g. `pi` on Gemini/GPT, or Codex).
 
 - **Model:** Claude 5 series via Claude Code aliases — `opus` (default; latest
-  Claude 5 Opus), `sonnet` (faster/cheaper Claude 5 Sonnet), or `fable` / a full
+  Claude Opus 5.x), `sonnet` (faster/cheaper Claude Sonnet 5.x), or `fable` / a full
   Claude 5 model ID (e.g. `claude-fable-5-2`) if requested. Do **not** fall back
   to Claude 4 models (e.g. `claude-opus-4-6-thinking` on `agy`).
 - **Effort:** `--effort high` for standard reviews; `--effort xhigh` for

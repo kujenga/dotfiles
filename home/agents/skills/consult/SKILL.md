@@ -1,6 +1,6 @@
 ---
 name: consult
-description: "Consult external frontier models (GPT-6.2 Sol, GPT-6.3 Astra, Claude 5 Opus/Sonnet/Fable, Gemini 4 Neon/Carbon/Hydrogen, Grok, Kimi, GLM, DeepSeek, Qwen) via coding-agent CLIs (Codex, Claude Code, Antigravity/agy, pi) for a second opinion, code review, or any custom question. Use when the user says consult, second opinion, external review, ask codex/claude/antigravity/agy/pi/gemini/neon/carbon/hydrogen/sol/astra/fable/opus/grok, or mentions /consult."
+description: "Consult external frontier models (GPT-6.2 Sol, GPT-6.3 Astra, Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.2, Gemini 4 Neon/Carbon/Hydrogen, Grok, Kimi, GLM, DeepSeek, Qwen) via coding-agent CLIs (Codex, Claude Code, Antigravity/agy, pi) for a second opinion, code review, or any custom question. Use when the user says consult, second opinion, external review, ask codex/claude/antigravity/agy/pi/gemini/neon/carbon/hydrogen/sol/astra/fable/opus/grok, or mentions /consult."
 allowed-tools:
   - Bash
   - Read
@@ -26,7 +26,7 @@ consulting whichever model you are already running as.
 |-----|-------|------------------------------|-------|
 | `sol` | GPT-6.2 Sol | `codex` → `pi` | OpenAI's everyday coding/review model (`codex` default) |
 | `astra` | GPT-6.3 Astra | `pi` (`codex` has `gpt-6.2-astra`) | OpenAI's top frontier tier |
-| `opus` | Claude 5 Opus | `claude` → `pi` | Anthropic's flagship Claude 5 (`sonnet` for faster/cheaper Claude 5 Sonnet) |
+| `opus` | Claude Opus 5.5 | `claude` → `pi` | Anthropic's flagship Claude 5 series (`sonnet` for faster/cheaper Claude Sonnet 5.5) |
 | `fable` | Claude Fable 5.2 | `claude` → `pi` | Anthropic's Claude Fable 5 series |
 | `neon` | Gemini 4 Neon | `pi` | Google's top general tier; faster and cheaper than Carbon (`xhigh` capable) |
 | `carbon` | Gemini 4 Carbon | `pi` | Slower, leads hardest reasoning (CritPt); thinking tops out at `high` |
@@ -104,7 +104,7 @@ Each agent file documents how to invoke that CLI and its CLI-specific errors
    If they named none, ask with `AskUserQuestion` (header "Model", multiSelect,
    omitting whichever model you are already running as):
    - "GPT-6.2 Sol — `codex` (Recommended)" → `sol`
-   - "Claude 5 Opus — `claude`" → `opus` (when host is not Claude)
+   - "Claude Opus 5.5 — `claude`" → `opus` (when host is not Claude)
    - "Gemini 4 Neon — `pi`" → `neon`
    - "GPT-6.3 Astra — `pi`" → `astra`
    - "Other model" → pick any key from the [Models](#models) table (e.g. `fable`, `carbon`, `hydrogen`, `grok`, `kimi`, `glm`, `deepseek`, `qwen`)

@@ -18,7 +18,7 @@ Check authenticated providers offline with `pi --offline --list-models <search>`
 | `hydrogen` | Gemini 4 Hydrogen | `radius/gemini-4-hydrogen` | `google/gemini-4-hydrogen` | |
 | `astra` | GPT-6.3 Astra | `radius/gpt-6.3-astra` | `openai/gpt-6.3-astra` | `radius/gpt-6.2-astra` also available |
 | `sol` | GPT-6.2 Sol | `radius/gpt-6.2-sol` | `openai/gpt-6.2-sol` | |
-| `opus` | Claude 5 Opus | `radius/claude-opus-5-5` | `anthropic/claude-opus-5-5` | |
+| `opus` | Claude Opus 5.5 | `radius/claude-opus-5-5` | `anthropic/claude-opus-5-5` | |
 | `fable` | Claude Fable 5.2 | `radius/claude-fable-5-2` | `anthropic/claude-fable-5-2` | |
 | `grok` | Grok | `radius/grok-4.7` | `xai/grok-4.7` | |
 | `kimi` | Kimi | `radius/kimi-k3.1-pro` | `fireworks/accounts/fireworks/routers/kimi-latest` | Fireworks `*-latest` auto-tracks releases |

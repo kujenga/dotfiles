@@ -92,6 +92,10 @@ rg -o "pattern"
 - ❌ Add platform-specific packages to core dependencies without consideration
 - ❌ Install dependencies globally when project-local is appropriate
 
+### Selecting & Recommending Packages
+
+When choosing or recommending a third-party package, plugin, extension, or CLI, weigh popularity, robustness, ongoing support, provenance, and security alongside feature fit. Scale verification to uncertainty and risk — check current sources rather than memory for unfamiliar or high-privilege options (such as plugins, MCP servers, or install scripts), and explicitly flag material uncertainties or red flags even when the user named the package. Prefer built-in, first-party, or small local alternatives over unvetted dependencies.
+
 ## Documentation
 
 When you need to reference library APIs or best practices:

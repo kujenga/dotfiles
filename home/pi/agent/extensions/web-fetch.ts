@@ -16,14 +16,14 @@
 import { lookup } from "node:dns/promises";
 import * as http from "node:http";
 import * as https from "node:https";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
+import { addAbortSignal } from "node:stream";
 import * as zlib from "node:zlib";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_LINES,
   formatSize,
-  truncateHead,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -238,11 +238,11 @@ export function createWebFetchToolDefinition(options: FetchOptions = {}) {
         out += theme.fg("warning", " (truncated)");
       }
       if (expanded && contentText) {
-        const preview = contentText.split("\n").slice(0, 20);
-        for (const line of preview) {
-          out += `\n${theme.fg("dim", line)}`;
+        const previewLines = contentText.split("\n", 21);
+        for (let i = 0; i < Math.min(20, previewLines.length); i++) {
+          out += `\n${theme.fg("dim", previewLines[i])}`;
         }
-        if (contentText.split("\n").length > 20) {
+        if (previewLines.length > 20) {
           out += `\n${theme.fg("muted", "…")}`;
         }
       }
@@ -305,23 +305,37 @@ export function formatPaginatedOutput(input: {
     );
   }
 
-  const slicedLines = totalLines === 0 ? [] : allLines.slice(startLine - 1);
-  // Preserve a trailing blank line so truncateHead() counts the exact same number of lines.
-  const slicedText =
-    slicedLines.length === 0
-      ? ""
-      : slicedLines.join("\n") + (slicedLines[slicedLines.length - 1] === "" ? "\n" : "");
+  const outputLinesArr: string[] = [];
+  let outputBytes = 0;
+  let truncatedBy: "lines" | "bytes" | null = null;
+  let firstLineExceedsLimit = false;
 
-  const truncation = truncateHead(slicedText, { maxLines, maxBytes });
+  for (let i = startLine - 1; i < totalLines; i++) {
+    if (outputLinesArr.length >= maxLines) {
+      truncatedBy = "lines";
+      break;
+    }
+    const line = allLines[i];
+    const lineBytes = Buffer.byteLength(line, "utf8") + (outputLinesArr.length > 0 ? 1 : 0);
+    if (outputBytes + lineBytes > maxBytes) {
+      if (outputLinesArr.length === 0) {
+        firstLineExceedsLimit = true;
+      } else {
+        truncatedBy = "bytes";
+      }
+      break;
+    }
+    outputLinesArr.push(line);
+    outputBytes += lineBytes;
+  }
 
   let content: string;
   let endLine: number;
-  let outputBytes: number;
   let truncated: boolean;
   const notices: string[] = [];
 
-  if (truncation.firstLineExceedsLimit) {
-    content = sliceUtf8Bytes(slicedLines[0], maxBytes);
+  if (firstLineExceedsLimit) {
+    content = sliceUtf8Bytes(allLines[startLine - 1], maxBytes);
     endLine = startLine;
     outputBytes = Buffer.byteLength(content, "utf8");
     truncated = true;
@@ -331,17 +345,16 @@ export function formatPaginatedOutput(input: {
       `[Line ${startLine} exceeded ${formatSize(maxBytes)} single-line limit and was truncated to its first ${formatSize(outputBytes)}.${moreHint}]`,
     );
   } else {
-    content = truncation.content;
-    const outputLines = truncation.outputLines;
+    content = outputLinesArr.join("\n");
+    const outputLines = outputLinesArr.length;
     endLine = outputLines > 0 ? startLine + outputLines - 1 : startLine - 1;
     const hasMoreLines = totalLines > 0 && outputLines > 0 && endLine < totalLines;
-    truncated = truncation.truncated || hasMoreLines;
-    outputBytes = truncation.outputBytes;
+    truncated = truncatedBy !== null || hasMoreLines;
 
     if (hasMoreLines) {
       const nextOffset = endLine + 1;
       const reason =
-        truncation.truncatedBy === "bytes"
+        truncatedBy === "bytes"
           ? `hit ${formatSize(maxBytes)} limit`
           : `showing ${outputLines} of ${totalLines} lines`;
       notices.push(`[Truncated (${reason}). Use offset=${nextOffset} to read more.]`);
@@ -454,11 +467,10 @@ export async function fetchPublicUrl(
         } else {
           discardResponse(res);
         }
-      } catch (err) {
+      } catch {
         if (signal.aborted) throw toAbortError(signal.reason);
         // Best-effort snippet: never hide the HTTP status behind a stream/decompression failure.
         discardResponse(res);
-        void err;
       }
       throw new Error(
         `HTTP ${status} ${statusMessage} for ${safeCurrentUrl}${snippet ? `: ${snippet}` : ""}`,
@@ -656,40 +668,28 @@ function performPinnedGet(
       reqOptions.servername = sniHost;
     }
 
-    let settled = false;
-    const settleResolve = (res: http.IncomingMessage) => {
-      if (settled) return;
-      settled = true;
-      resolve(res);
-    };
-    const settleReject = (err: unknown) => {
-      if (settled) return;
-      settled = true;
-      reject(err);
-    };
+    let resReceived = false;
 
     const req = (isHttps ? https : http).request(reqOptions, (res) => {
-      settleResolve(res);
+      resReceived = true;
+      resolve(res);
     });
 
     // Reject HTTP 101 protocol upgrades explicitly so the request promise cannot hang.
     req.on("upgrade", (_res, socket) => {
+      resReceived = true;
       socket.destroy();
       req.destroy();
-      settleReject(new Error("Server attempted unsupported HTTP protocol upgrade"));
+      reject(new Error("Server attempted unsupported HTTP protocol upgrade"));
     });
 
     req.on("error", (err) => {
-      if (signal.aborted) {
-        settleReject(toAbortError(signal.reason));
-      } else {
-        settleReject(err);
-      }
+      reject(signal.aborted ? toAbortError(signal.reason) : err);
     });
 
     req.on("close", () => {
-      if (!settled) {
-        settleReject(
+      if (!resReceived) {
+        reject(
           signal.aborted
             ? toAbortError(signal.reason)
             : new Error("Connection closed before HTTP response was received"),
@@ -708,36 +708,27 @@ function discardResponse(res: http.IncomingMessage): void {
   res.destroy();
 }
 
+const DECOMPRESSORS: Record<
+  string,
+  (() => zlib.Gunzip | zlib.Inflate | zlib.BrotliDecompress) | null
+> = Object.assign(Object.create(null), {
+  "": null,
+  identity: null,
+  gzip: () => zlib.createGunzip(),
+  "x-gzip": () => zlib.createGunzip(),
+  deflate: () => zlib.createInflate(),
+  br: () => zlib.createBrotliDecompress(),
+});
+
 function normalizeContentEncoding(header: string | string[] | undefined): string {
-  if (Array.isArray(header)) {
-    return header.join(",").trim().toLowerCase();
-  }
-  return String(header ?? "")
-    .trim()
-    .toLowerCase();
+  return (Array.isArray(header) ? header.join(",") : String(header ?? "")).trim().toLowerCase();
 }
 
 function isSupportedContentEncoding(encoding: string): boolean {
-  return (
-    encoding === "" ||
-    encoding === "identity" ||
-    encoding === "gzip" ||
-    encoding === "x-gzip" ||
-    encoding === "deflate" ||
-    encoding === "br"
-  );
+  return Object.hasOwn(DECOMPRESSORS, encoding);
 }
 
-function createDecompressor(
-  encoding: string,
-): zlib.Gunzip | zlib.Inflate | zlib.BrotliDecompress | undefined {
-  if (encoding === "gzip" || encoding === "x-gzip") return zlib.createGunzip();
-  if (encoding === "deflate") return zlib.createInflate();
-  if (encoding === "br") return zlib.createBrotliDecompress();
-  return undefined;
-}
-
-export function readBoundedBody(
+export async function readBoundedBody(
   res: http.IncomingMessage,
   contentEncoding: string,
   maxBytes: number,
@@ -745,287 +736,204 @@ export function readBoundedBody(
 ): Promise<{ buffer: Buffer; truncated: boolean }> {
   if (signal.aborted) {
     discardResponse(res);
-    return Promise.reject(toAbortError(signal.reason));
+    throw toAbortError(signal.reason);
+  }
+  const makeDecompressor = DECOMPRESSORS[contentEncoding];
+  if (makeDecompressor === undefined) {
+    discardResponse(res);
+    throw new Error(`Unsupported Content-Encoding "${contentEncoding}"`);
   }
 
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let resEnded = false;
-    let decEnded = false;
-    let rawBytes = 0;
-    let decodedBytes = 0;
-    let truncated = false;
+  addAbortSignal(signal, res);
+
+  if (!makeDecompressor) {
     const chunks: Buffer[] = [];
-    const needsDecompress = contentEncoding !== "" && contentEncoding !== "identity";
-    let decompressor: zlib.Gunzip | zlib.Inflate | zlib.BrotliDecompress | undefined;
-
-    const finish = (err?: unknown) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      if (err) {
-        res.destroy();
-        decompressor?.destroy();
-        reject(err);
-      } else {
-        resolve({ buffer: Buffer.concat(chunks), truncated });
-      }
-    };
-
-    // Require BOTH the HTTP response and any decompressor to complete unless deliberately truncated.
-    const maybeFinishSuccess = () => {
-      if (settled) return;
-      if (truncated) {
-        finish();
-        return;
-      }
-      if (!resEnded) return;
-      if (!decompressor || decEnded) {
-        finish();
-      }
-    };
-
-    const stopAtLimit = () => {
-      truncated = true;
-      res.destroy();
-      decompressor?.destroy();
-      finish();
-    };
-
-    const pushDecoded = (chunk: Buffer) => {
-      if (settled) return;
-      const remaining = maxBytes - decodedBytes;
-      if (chunk.length > remaining) {
-        if (remaining > 0) {
-          chunks.push(chunk.subarray(0, remaining));
-          decodedBytes += remaining;
+    let rawBytes = 0;
+    let truncated = false;
+    try {
+      for await (const chunk of res as AsyncIterable<Buffer>) {
+        if (chunk.length === 0) continue;
+        const remaining = maxBytes - rawBytes;
+        if (chunk.length > remaining) {
+          if (remaining > 0) {
+            chunks.push(chunk.subarray(0, remaining));
+            rawBytes += remaining;
+          }
+          truncated = true;
+          break;
         }
-        stopAtLimit();
-        return;
-      }
-      chunks.push(chunk);
-      decodedBytes += chunk.length;
-    };
-
-    const ensureDecompressor = () => {
-      if (decompressor) return decompressor;
-      decompressor = createDecompressor(contentEncoding);
-      if (!decompressor) {
-        finish(new Error(`Unsupported Content-Encoding "${contentEncoding}"`));
-        return undefined;
-      }
-      decompressor.on("data", (chunk: Buffer) => pushDecoded(chunk));
-      decompressor.on("end", () => {
-        decEnded = true;
-        maybeFinishSuccess();
-      });
-      decompressor.on("close", () => {
-        if (settled) return;
-        if (truncated) {
-          finish();
-        } else if (decEnded) {
-          maybeFinishSuccess();
-        } else {
-          finish(new Error("Decompression stream closed before completing"));
-        }
-      });
-      decompressor.on("error", (err) => {
-        if (truncated) {
-          finish();
-        } else {
-          finish(err);
-        }
-      });
-      return decompressor;
-    };
-
-    const onAbort = () => finish(toAbortError(signal.reason));
-    signal.addEventListener("abort", onAbort, { once: true });
-
-    res.on("data", (chunk: Buffer) => {
-      if (settled || truncated || chunk.length === 0) return;
-
-      if (!needsDecompress) {
+        chunks.push(chunk);
         rawBytes += chunk.length;
-        pushDecoded(chunk);
-        return;
       }
+    } catch (err) {
+      if (signal.aborted) throw toAbortError(signal.reason);
+      throw new Error("Response terminated prematurely before completing", { cause: err });
+    }
+    return { buffer: Buffer.concat(chunks), truncated };
+  }
 
-      const rawRemaining = maxBytes - rawBytes;
-      if (chunk.length > rawRemaining) {
-        // Enforce the same 1 MiB cap on raw compressed bytes as on decompressed bytes.
-        // Flush accepted compressed bytes through the decompressor before resolving so
-        // callers still receive the decoded readable prefix.
-        const dec = ensureDecompressor();
-        if (!dec || settled) return;
-        truncated = true;
+  let dec: zlib.Gunzip | zlib.Inflate | zlib.BrotliDecompress | undefined;
+  let decDone: Promise<void> | undefined;
+  const decodedChunks: Buffer[] = [];
+  let rawBytes = 0;
+  let decodedBytes = 0;
+  let rawTruncated = false;
+  let decodedTruncated = false;
+  let decEnded = false;
+  let decFailure: unknown;
+
+  const ensureDecompressor = () => {
+    if (dec) return dec;
+    const d = makeDecompressor();
+    dec = d;
+    addAbortSignal(signal, d);
+    decDone = new Promise<void>((resolve, reject) => {
+      const failDecoder = (err: unknown) => {
+        if (decFailure === undefined) decFailure = err;
         res.destroy();
-        if (decEnded) {
-          finish();
+        reject(err);
+      };
+      d.on("data", (chunk: Buffer) => {
+        if (decodedTruncated || chunk.length === 0) return;
+        const remaining = maxBytes - decodedBytes;
+        if (chunk.length > remaining) {
+          if (remaining > 0) {
+            decodedChunks.push(chunk.subarray(0, remaining));
+            decodedBytes += remaining;
+          }
+          decodedTruncated = true;
+          res.destroy();
+          d.destroy();
+          resolve();
           return;
         }
-        if (rawRemaining > 0) {
-          rawBytes += rawRemaining;
-          dec.write(chunk.subarray(0, rawRemaining));
-        }
-        dec.flush(() => {
-          dec.destroy();
-          finish();
-        });
-        return;
-      }
-
-      rawBytes += chunk.length;
-      const dec = ensureDecompressor();
-      if (dec && !settled && !decEnded) {
-        dec.write(chunk);
-      }
-    });
-
-    res.on("end", () => {
-      resEnded = true;
-      if (settled || truncated) return;
-      if (decompressor && !decEnded) {
-        decompressor.end();
-      } else {
-        // 0-byte compressed responses or already-finished decoders resolve cleanly here.
-        maybeFinishSuccess();
-      }
-    });
-
-    res.on("close", () => {
-      if (settled || truncated) return;
-      if (resEnded || res.complete) {
-        resEnded = true;
-        if (decompressor && !decEnded) {
-          decompressor.end();
+        decodedChunks.push(chunk);
+        decodedBytes += chunk.length;
+      });
+      d.once("end", () => {
+        decEnded = true;
+        resolve();
+      });
+      d.once("close", () => {
+        if (!signal.aborted && (decodedTruncated || rawTruncated || decEnded)) {
+          resolve();
         } else {
-          maybeFinishSuccess();
+          failDecoder(
+            signal.aborted
+              ? toAbortError(signal.reason)
+              : new Error("Decompression stream closed before completing"),
+          );
         }
-      } else {
-        finish(new Error("Response terminated prematurely before completing"));
-      }
+      });
+      d.once("error", (err) => {
+        if (decodedTruncated && !signal.aborted) resolve();
+        else failDecoder(err);
+      });
     });
+    // Prevent unhandledRejection if the HTTP loop throws and destroys `d` before awaiting `decDone`.
+    decDone.catch(() => {});
+    return d;
+  };
 
-    res.on("error", (err) => {
-      if (!truncated) finish(err);
-    });
-  });
+  try {
+    for await (const chunk of res as AsyncIterable<Buffer>) {
+      if (decodedTruncated || decFailure !== undefined) break;
+      if (chunk.length === 0) continue;
+      const remaining = maxBytes - rawBytes;
+      if (chunk.length > remaining) {
+        // Enforce the same cap on raw compressed bytes while flushing accepted bytes for a decoded prefix.
+        rawTruncated = true;
+        const d = ensureDecompressor();
+        if (remaining > 0) {
+          rawBytes += remaining;
+          d.write(chunk.subarray(0, remaining));
+        }
+        d.flush(() => {
+          if (!decodedTruncated && !d.destroyed) d.destroy();
+        });
+        break;
+      }
+      rawBytes += chunk.length;
+      ensureDecompressor().write(chunk);
+    }
+  } catch (err) {
+    dec?.destroy();
+    if (signal.aborted) throw toAbortError(signal.reason);
+    if (decFailure !== undefined) throw decFailure;
+    if (!decodedTruncated && !rawTruncated) {
+      throw new Error("Response terminated prematurely before completing", { cause: err });
+    }
+  }
+
+  if (dec) {
+    if (!decodedTruncated && !rawTruncated && decFailure === undefined) dec.end();
+    try {
+      await decDone;
+    } catch (err) {
+      if (signal.aborted) throw toAbortError(signal.reason);
+      throw err;
+    }
+  }
+  if (signal.aborted) throw toAbortError(signal.reason);
+
+  return {
+    buffer: Buffer.concat(decodedChunks),
+    truncated: rawTruncated || decodedTruncated,
+  };
 }
 
 // ---------------------------------------------------------------------------
 // IP range checks (SSRF protection)
 // ---------------------------------------------------------------------------
 
-export function isBlockedIp(ip: string): boolean {
-  const family = isIP(ip);
-  if (family === 4) return isBlockedIpv4(ip);
-  if (family === 6) return isBlockedIpv6(ip);
-  return true;
+const BLOCKED_IPS = new BlockList();
+for (const [net, prefix] of [
+  ["0.0.0.0", 8], // Unspecified
+  ["10.0.0.0", 8], // RFC 1918
+  ["100.64.0.0", 10], // CGNAT / Tailscale
+  ["127.0.0.0", 8], // Loopback
+  ["168.63.129.16", 32], // Azure WireServer
+  ["169.254.0.0", 16], // Link-local & cloud metadata
+  ["172.16.0.0", 12], // RFC 1918
+  ["192.0.0.0", 24], // IETF protocol
+  ["192.0.2.0", 24], // TEST-NET-1
+  ["192.88.99.0", 24], // Deprecated 6to4 relay anycast
+  ["192.168.0.0", 16], // RFC 1918
+  ["198.18.0.0", 15], // Benchmarking
+  ["198.51.100.0", 24], // TEST-NET-2
+  ["203.0.113.0", 24], // TEST-NET-3
+  ["224.0.0.0", 3], // Multicast (224.0.0.0/4) + reserved/broadcast (240.0.0.0/4)
+] as const) {
+  BLOCKED_IPS.addSubnet(net, prefix, "ipv4");
+}
+for (const [net, prefix] of [
+  ["2001::", 32], // Teredo
+  ["2001:2::", 48], // Benchmarking
+  ["2001:10::", 28], // Deprecated ORCHID
+  ["2001:20::", 28], // ORCHIDv2
+  ["2001:db8::", 32], // Documentation
+  ["2002::", 16], // Deprecated 6to4 (RFC 7526)
+  ["3fff::", 20], // Documentation (RFC 9637)
+] as const) {
+  BLOCKED_IPS.addSubnet(net, prefix, "ipv6");
 }
 
-function isBlockedIpv4(ip: string): boolean {
-  const parts = ip.split(".").map(Number);
-  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+// Fail-closed IPv6 allowlist: only IANA Global Unicast (2000::/3) and IPv4-mapped (::ffff:0:0/96,
+// which BlockList.check evaluates against the IPv4 rules above) are permitted.
+const ALLOWED_V6 = new BlockList();
+ALLOWED_V6.addSubnet("2000::", 3, "ipv6");
+ALLOWED_V6.addSubnet("::ffff:0:0", 96, "ipv6");
+
+export function isBlockedIp(ip: string): boolean {
+  if (ip.includes("%")) return true;
+  const family = isIP(ip);
+  if (family !== 4 && family !== 6) return true;
+  try {
+    if (family === 6 && !ALLOWED_V6.check(ip, "ipv6")) return true;
+    return BLOCKED_IPS.check(ip, family === 6 ? "ipv6" : "ipv4");
+  } catch {
     return true;
   }
-  const [a, b, c, d] = parts;
-  if (a === 0) return true; // 0.0.0.0/8 unspecified
-  if (a === 10) return true; // 10.0.0.0/8 RFC 1918
-  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT / Tailscale
-  if (a === 127) return true; // 127.0.0.0/8 loopback
-  if (a === 168 && b === 63 && c === 129 && d === 16) return true; // 168.63.129.16 Azure WireServer
-  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local & cloud metadata
-  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 RFC 1918
-  if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24 IETF protocol
-  if (a === 192 && b === 0 && c === 2) return true; // 192.0.2.0/24 TEST-NET-1
-  if (a === 192 && b === 88 && c === 99) return true; // 192.88.99.0/24 deprecated 6to4 relay anycast
-  if (a === 192 && b === 168) return true; // 192.168.0.0/16 RFC 1918
-  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmarking
-  if (a === 198 && b === 51 && c === 100) return true; // 198.51.100.0/24 TEST-NET-2
-  if (a === 203 && b === 0 && c === 113) return true; // 203.0.113.0/24 TEST-NET-3
-  if (a >= 224) return true; // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved/broadcast
-  return false;
-}
-
-function isBlockedIpv6(ip: string): boolean {
-  const groups = parseIpv6(ip);
-  if (!groups) return true;
-
-  const isZero = (start: number, end: number) =>
-    groups.slice(start, end).every((g) => g === 0);
-
-  // ::ffff:0:0/96 IPv4-mapped IPv6: delegate to IPv4 rules.
-  if (isZero(0, 5) && groups[5] === 0xffff) {
-    return isBlockedIpv4(ipv4FromGroups(groups[6], groups[7]));
-  }
-
-  // Fail-closed: only allow IANA Global Unicast (2000::/3). This automatically blocks
-  // ::/128, ::1, ::/96, NAT64 (64:ff9b::/96), discard (100::/64), SRv6 (5f00::/16),
-  // ULA (fc00::/7), link-local (fe80::/10), site-local (fec0::/10), multicast (ff00::/8),
-  // and all unallocated/reserved space.
-  if ((groups[0] & 0xe000) !== 0x2000) return true;
-
-  // Exclude non-globally-reachable IANA special-purpose prefixes inside 2000::/3.
-  if (groups[0] === 0x2001) {
-    if (groups[1] === 0x0000) return true; // 2001::/32 Teredo
-    if (groups[1] === 0x0002 && groups[2] === 0x0000) return true; // 2001:2::/48 benchmarking
-    if ((groups[1] & 0xfff0) === 0x0010) return true; // 2001:10::/28 deprecated ORCHID
-    if ((groups[1] & 0xfff0) === 0x0020) return true; // 2001:20::/28 ORCHIDv2
-    if (groups[1] === 0x0db8) return true; // 2001:db8::/32 documentation
-  }
-  if (groups[0] === 0x2002) return true; // 2002::/16 deprecated 6to4 (RFC 7526)
-  if (groups[0] === 0x3fff && (groups[1] & 0xf000) === 0x0000) return true; // 3fff::/20 documentation (RFC 9637)
-
-  return false;
-}
-
-function parseIpv6(ip: string): number[] | null {
-  if (ip.includes("%")) return null;
-  let normalized = ip.toLowerCase();
-
-  // Convert trailing dotted-quad IPv4 (e.g. ::ffff:127.0.0.1) into two hex groups.
-  const lastColon = normalized.lastIndexOf(":");
-  if (lastColon !== -1 && normalized.slice(lastColon + 1).includes(".")) {
-    const v4 = normalized.slice(lastColon + 1).split(".").map(Number);
-    if (v4.length !== 4 || v4.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
-      return null;
-    }
-    const hi = ((v4[0] << 8) | v4[1]).toString(16);
-    const lo = ((v4[2] << 8) | v4[3]).toString(16);
-    normalized = `${normalized.slice(0, lastColon)}:${hi}:${lo}`;
-  }
-
-  const halves = normalized.split("::");
-  if (halves.length > 2) return null;
-
-  const parsePart = (part: string): number[] | null => {
-    if (!part) return [];
-    const tokens = part.split(":");
-    const nums: number[] = [];
-    for (const token of tokens) {
-      if (!/^[0-9a-f]{1,4}$/u.test(token)) return null;
-      nums.push(parseInt(token, 16));
-    }
-    return nums;
-  };
-
-  const left = parsePart(halves[0]);
-  if (!left) return null;
-
-  if (halves.length === 1) {
-    return left.length === 8 ? left : null;
-  }
-
-  const right = parsePart(halves[1]);
-  if (!right) return null;
-  const missing = 8 - (left.length + right.length);
-  if (missing < 1) return null;
-  return [...left, ...new Array<number>(missing).fill(0), ...right];
-}
-
-function ipv4FromGroups(hi: number, lo: number): string {
-  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1180,88 +1088,6 @@ function findClosingTag(
   return undefined;
 }
 
-function findNestedContainerEnd(
-  html: string,
-  lower: string,
-  tagName: string,
-  from: number,
-  isXhtml: boolean,
-): number {
-  let depth = 1;
-  let svgDepth = tagName === "svg" ? 1 : 0;
-  let pos = from;
-  const len = html.length;
-  while (pos < len) {
-    const lt = html.indexOf("<", pos);
-    if (lt === -1) return -1;
-    if (html.startsWith("<!--", lt)) {
-      const end = html.indexOf("-->", lt + 4);
-      if (end === -1) return -1;
-      pos = end + 3;
-      continue;
-    }
-    if (html.startsWith("<![CDATA[", lt)) {
-      const end = html.indexOf("]]>", lt + 9);
-      if (end === -1) return -1;
-      pos = end + 3;
-      continue;
-    }
-    const nextChar = html[lt + 1];
-    if (!nextChar || !/[a-zA-Z/]/u.test(nextChar)) {
-      pos = lt + 1;
-      continue;
-    }
-    const tagEnd = findTagEnd(html, lt + 1);
-    if (tagEnd === -1) return -1;
-
-    let nameStart = lt + 1;
-    let isClosing = false;
-    if (html[nameStart] === "/") {
-      isClosing = true;
-      nameStart++;
-    }
-    let nameEnd = nameStart;
-    while (nameEnd < tagEnd && /[a-z0-9:-]/u.test(lower[nameEnd])) {
-      nameEnd++;
-    }
-    const innerTag = lower.slice(nameStart, nameEnd);
-    const isSelfClosing = !isClosing && html[tagEnd - 1] === "/";
-
-    // Skip <script>/<style> bodies inside <template> so "</template>" inside JS strings doesn't close early.
-    // Inside <svg> (foreign content, including <svg> nested inside <template>), self-closing <script/> and
-    // <style/> are valid even in plain HTML.
-    if (
-      !isClosing &&
-      RAWTEXT_SKIP_TAGS.has(innerTag) &&
-      !(isSelfClosing && (isXhtml || svgDepth > 0))
-    ) {
-      const close = findClosingTag(html, lower, innerTag, tagEnd + 1);
-      if (!close) return -1;
-      pos = close.end + 1;
-      continue;
-    }
-
-    if (innerTag === "svg") {
-      if (isClosing) {
-        svgDepth = Math.max(0, svgDepth - 1);
-      } else if (!isSelfClosing) {
-        svgDepth++;
-      }
-    }
-
-    if (innerTag === tagName) {
-      if (isClosing) {
-        depth--;
-        if (depth === 0) return tagEnd;
-      } else if (!(isSelfClosing && (isXhtml || tagName === "svg"))) {
-        depth++;
-      }
-    }
-    pos = tagEnd + 1;
-  }
-  return -1;
-}
-
 /**
  * Single-pass linear-time HTML-to-text extractor.
  * Avoids regex backtracking on unclosed comments/tags, drops truncated
@@ -1279,6 +1105,9 @@ export function htmlToText(html: string, options: { xhtml?: boolean } = {}): str
   let currentLastChar = "";
   let currentLineHasPre = false;
   let preDepth = 0;
+  let skipTag = "";
+  let skipDepth = 0;
+  let svgDepth = 0;
 
   const pushPart = (part: string) => {
     if (!part) return;
@@ -1327,10 +1156,10 @@ export function htmlToText(html: string, options: { xhtml?: boolean } = {}): str
   while (i < len) {
     const lt = html.indexOf("<", i);
     if (lt === -1) {
-      appendText(html.slice(i));
+      if (!skipTag) appendText(html.slice(i));
       break;
     }
-    if (lt > i) {
+    if (lt > i && !skipTag) {
       appendText(html.slice(i, lt));
     }
 
@@ -1346,19 +1175,20 @@ export function htmlToText(html: string, options: { xhtml?: boolean } = {}): str
     if (html.startsWith("<![CDATA[", lt)) {
       const end = html.indexOf("]]>", lt + 9);
       if (end === -1) break;
-      if (isXhtml) {
+      if (!skipTag && isXhtml) {
         appendText(html.slice(lt + 9, end), false);
       }
       i = end + 3;
       continue;
     }
 
-    // Processing instruction: <? ... ?>
+    // Processing instruction (<? ... ?> in XHTML; bogus comment <? ... > in HTML).
     const nextChar = html[lt + 1];
     if (nextChar === "?") {
-      const end = html.indexOf("?>", lt + 2);
+      const term = isXhtml ? "?>" : ">";
+      const end = html.indexOf(term, lt + 2);
       if (end === -1) break;
-      i = end + 2;
+      i = end + term.length;
       continue;
     }
 
@@ -1372,7 +1202,7 @@ export function htmlToText(html: string, options: { xhtml?: boolean } = {}): str
 
     // Bare `<` in prose (e.g. "a < b") is literal text, not an HTML tag.
     if (!nextChar || !/[a-zA-Z/]/u.test(nextChar)) {
-      appendText("<");
+      if (!skipTag) appendText("<");
       i = lt + 1;
       continue;
     }
@@ -1394,6 +1224,42 @@ export function htmlToText(html: string, options: { xhtml?: boolean } = {}): str
     const isSelfClosing = !isClosing && html[tagEnd - 1] === "/";
 
     if (!tagName) {
+      i = tagEnd + 1;
+      continue;
+    }
+
+    if (tagName === "svg") {
+      if (isClosing) {
+        svgDepth = Math.max(0, svgDepth - 1);
+      } else if (!isSelfClosing) {
+        svgDepth++;
+      }
+    }
+
+    if (skipTag) {
+      // Skip <script>/<style> bodies inside <template>/<svg>/<noscript> so "</template>" inside JS strings
+      // doesn't close early. Inside <svg>, self-closing <script/> and <style/> are valid even in plain HTML.
+      if (
+        !isClosing &&
+        RAWTEXT_SKIP_TAGS.has(tagName) &&
+        !(isSelfClosing && (isXhtml || svgDepth > 0))
+      ) {
+        const close = findClosingTag(html, lower, tagName, tagEnd + 1);
+        if (!close) break;
+        i = close.end + 1;
+        continue;
+      }
+      if (tagName === skipTag) {
+        if (isClosing) {
+          skipDepth--;
+          if (skipDepth === 0) {
+            skipTag = "";
+            svgDepth = 0;
+          }
+        } else if (!(isSelfClosing && (isXhtml || tagName === "svg"))) {
+          skipDepth++;
+        }
+      }
       i = tagEnd + 1;
       continue;
     }
@@ -1426,9 +1292,9 @@ export function htmlToText(html: string, options: { xhtml?: boolean } = {}): str
       NESTABLE_SKIP_TAGS.has(tagName) &&
       !(isSelfClosing && (isXhtml || tagName === "svg"))
     ) {
-      const closeEnd = findNestedContainerEnd(html, lower, tagName, tagEnd + 1, isXhtml);
-      if (closeEnd === -1) break;
-      i = closeEnd + 1;
+      skipTag = tagName;
+      skipDepth = 1;
+      i = tagEnd + 1;
       continue;
     }
 
@@ -1451,10 +1317,7 @@ export function htmlToText(html: string, options: { xhtml?: boolean } = {}): str
         pushPart("- ");
       }
     } else if (tagName === "td" || tagName === "th") {
-      if (isClosing) {
-        if (currentParts.length > 0 && currentLastChar !== "\t") pushPart("\t");
-      } else if (currentParts.length > 0 && currentLastChar !== "\t") {
-        // Handle omitted </td> / </th> between adjacent cells.
+      if (currentParts.length > 0 && currentLastChar !== "\t") {
         pushPart("\t");
       }
     } else if (BLOCK_TAGS.has(tagName)) {
@@ -1540,6 +1403,20 @@ function isSensitiveQueryKey(key: string): boolean {
   return SENSITIVE_QUERY_PARAM.test(normalized);
 }
 
+function redactParams(params: URLSearchParams): string | undefined {
+  const redacted = new URLSearchParams();
+  let changed = false;
+  for (const [key, value] of params.entries()) {
+    if (isSensitiveQueryKey(key)) {
+      redacted.append(key, "[redacted]");
+      changed = true;
+    } else {
+      redacted.append(key, value);
+    }
+  }
+  return changed ? redacted.toString() : undefined;
+}
+
 /**
  * Redact embedded credentials, sensitive query/fragment parameters, and terminal
  * control characters for safe display in TUI previews, headers, details, and errors
@@ -1561,18 +1438,9 @@ export function redactUrlForDisplay(rawUrl: string): string {
   }
 
   if (url.search) {
-    const redacted = new URLSearchParams();
-    let searchChanged = false;
-    for (const [key, value] of url.searchParams.entries()) {
-      if (isSensitiveQueryKey(key)) {
-        redacted.append(key, "[redacted]");
-        searchChanged = true;
-      } else {
-        redacted.append(key, value);
-      }
-    }
-    if (searchChanged) {
-      url.search = redacted.toString();
+    const redactedSearch = redactParams(url.searchParams);
+    if (redactedSearch !== undefined) {
+      url.search = redactedSearch;
     }
   }
 
@@ -1582,19 +1450,9 @@ export function redactUrlForDisplay(rawUrl: string): string {
     const qIdx = rawFragment.indexOf("?");
     const fragPrefix = qIdx === -1 ? "" : rawFragment.slice(0, qIdx + 1);
     const fragQuery = qIdx === -1 ? rawFragment : rawFragment.slice(qIdx + 1);
-    const fragParams = new URLSearchParams(fragQuery);
-    let fragChanged = false;
-    const redactedFrag = new URLSearchParams();
-    for (const [key, value] of fragParams.entries()) {
-      if (isSensitiveQueryKey(key)) {
-        redactedFrag.append(key, "[redacted]");
-        fragChanged = true;
-      } else {
-        redactedFrag.append(key, value);
-      }
-    }
-    if (fragChanged) {
-      url.hash = `#${fragPrefix}${redactedFrag.toString()}`;
+    const redactedFrag = redactParams(new URLSearchParams(fragQuery));
+    if (redactedFrag !== undefined) {
+      url.hash = `#${fragPrefix}${redactedFrag}`;
     }
   }
 

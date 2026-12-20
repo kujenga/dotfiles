@@ -11,7 +11,7 @@ Personal dotfiles repository, used to track local configuration across machines.
 
 - `home/` mirrors `$HOME` with leading dots stripped (e.g. `home/agents/skills/` ↔ `~/.agents/skills/`).
 - `install.sh` intended to be run on new machines
-- `sync.sh` copies tracked files between `$HOME` and `home/` (`./sync.sh [path]` pulls into `home/`; `-o` copies missing files out; `-O` overwrites `$HOME`, including `rm -rf` on `~/.claude/skills` before symlinking — migrate any un-symlinked skills into `~/.agents/skills/` first).
+- `sync.sh` copies tracked files between `$HOME` and `home/` (`./sync.sh [path]` pulls into `home/`; `-o` copies missing files out; `-O` overwrites `$HOME`, replacing regular files, symlinks, and empty directories at shared agent link paths like `~/.claude/CLAUDE.md` and `~/.claude/skills` — if a link path is a non-empty real directory, `-O` refuses to remove it and exits non-zero after copying files and updating other links, so migrate any un-symlinked skills into `~/.agents/skills/` first).
 - `tests/` contains automated tests (`./tests/run.sh`, also run in CI via `.github/workflows/test.yml`).
 
 ## References

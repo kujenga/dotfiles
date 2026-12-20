@@ -59,6 +59,8 @@ else
     done < <(cd "$R" && find home -type f -not -name ".*" -not -name "README.md" | cut -c6-)
 fi
 
+link_failed=0
+
 sync_link() {
     local target="$1"
     local link="$2"
@@ -74,10 +76,29 @@ sync_link() {
             fi
             ;;
         overwrite)
+            if [ -L "$link" ] || [ -f "$link" ]; then
+                if ! rm -f "$link"; then
+                    echo "Error: cannot remove '$link' to link to '$target'" >&2
+                    link_failed=1
+                    return 0
+                fi
+            elif [ -d "$link" ]; then
+                if ! rmdir "$link"; then
+                    echo "Error: refusing to replace non-empty or unremovable directory '$link' with symlink to '$target' (check 'ls -A' and migrate its contents first)" >&2
+                    link_failed=1
+                    return 0
+                fi
+            elif [ -e "$link" ]; then
+                echo "Error: refusing to replace non-regular path '$link' with symlink to '$target'" >&2
+                link_failed=1
+                return 0
+            fi
             echo "Linking: $link -> $target"
-            mkdir -p "$(dirname "$link")"
-            rm -rf "$link"
-            ln -s "$target" "$link"
+            if ! mkdir -p "$(dirname "$link")" || ! ln -s "$target" "$link"; then
+                echo "Error: failed to link '$link' -> '$target'" >&2
+                link_failed=1
+                return 0
+            fi
             ;;
     esac
 }
@@ -136,3 +157,5 @@ fi
 if [ "$sync_agents_skills" = true ]; then
     sync_link "../.agents/skills" "$HOME/.claude/skills"
 fi
+
+exit "$link_failed"

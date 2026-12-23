@@ -134,7 +134,8 @@ Each agent file documents how to invoke that CLI and its CLI-specific errors
    is already answered, ask nothing and run.
 
 4. **Show the diff preview** (for review/scoped jobs) — see Scope Helpers. Stop
-   if empty; warn + confirm if very large (>2000 lines changed).
+   if empty; exclude generated/lockfile noise if present, and warn + confirm if
+   genuinely huge (>10,000 lines changed).
 
 5. **Foreground or background?** See [Background Execution](#background-execution).
    Honor an explicit `--wait` (foreground) or `--background`. Otherwise estimate
@@ -293,7 +294,7 @@ user isn't blocked.
 | Auth / not-logged-in | Stop and tell the user to authenticate that CLI (`codex login`, `claude login`, etc.). Ask before switching CLIs or skipping |
 | Model unavailable / error | Stop and ask the user for confirmation before falling back to a different model, provider, or CLI |
 | Empty diff | Tell user there's nothing to review |
-| Very large diff (>2000 lines) | Warn and confirm before running |
+| Very large diff (>10,000 lines) | Warn and confirm before running (or exclude generated/lockfile noise) |
 | Timeout | Inform user, suggest narrowing the scope |
 | One agent of several unavailable | Run the available ones, note the skip, and ask before substituting another agent or model |
 

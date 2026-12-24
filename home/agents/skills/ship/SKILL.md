@@ -45,8 +45,9 @@ review head (`reviewed_sha`) as a literal SHA and stop if `git diff <mb> <review
 is empty.
 
 Run `/consult --wait` on the pinned `git diff <mb> <reviewed_sha>` payload (never
-let a CLI like `codex review --base` re-derive scope) with the project conventions
-and requested focus. Choose complementary models from different labs, excluding
+let a CLI like `codex review --base` re-derive scope) with the project conventions,
+commit messages (`git log <mb>..<reviewed_sha>`), requested focus and any
+non-obvious design intent from the session. Choose complementary models from different labs, excluding
 the host, and honor requested reviewers. Supply routine choices and inherit
 `/consult`'s diff-size, trust and fallback stops while `/ship`'s triage governs
 fixes. Require a usable response each round and from every explicitly requested

@@ -263,7 +263,7 @@ user isn't blocked.
 - All invocations are **read-only** (no file edits or writes — see `agents/*.md` for exact flags):
   - **Codex:** runs in an ephemeral read-only sandbox (sandboxed read-only shell/file access).
   - **Claude:** repo/design consults allow only read/search/web built-ins with no `Bash`/`Edit`/`Write`, no MCP servers, and no repo-defined `.claude/settings*.json` hooks; pure self-contained Q&A disables tools entirely.
-  - **pi:** repo/design consults allow only read/search/web tools and isolate local extensions to only `web-fetch.ts` and (at most one) installed, authenticated read-only web search extension (no `bash`/`edit`/`write`, no browser-automation or unrelated extensions); pure self-contained Q&A disables tools entirely.
+  - **pi:** repo/design consults allow only read/search/web tools and isolate extensions/MCP to `web-fetch.ts` plus (at most one) authenticated read-only search source—either Radius MCP's `mcp__radius__tools_webSearch_run` (filtered via `--tools` so no other MCP tools register) or an installed read-only search extension (no `bash`/`edit`/`write`, no browser-automation or unrelated extensions); pure self-contained Q&A disables tools entirely.
   - **agy:** fed the diff as text so it needs no tool calls and can't edit files.
   - Never pass write-sandbox or `--dangerously-*` flags for a consult.
 - **Trust boundary (read + web egress):** Read-only does not mean isolated —

@@ -31,36 +31,38 @@ Anything else in `pi --list-models` works the same way.
 ## Web Tools Discovery (plugin-agnostic)
 
 Keep `--no-extensions` on every consult so unrelated local extensions don't
-leak in, and pass `-e <path>` **only** for read-only web fetch and (at most
-one) read-only web search extension. (`-e` accepts either a `.ts`/`.js` file or
-a package directory printed by `pi list`.)
+leak in, and enable **only** read-only web fetch and (at most one) read-only
+web search source. (`-e` accepts a `.ts`/`.js` file, a package directory
+printed by `pi list`, or built-in extensions like `builtin:mcp` and
+`builtin:tool-search`.)
 
 1. **Fetch:** include `-e "$HOME/.pi/agent/extensions/web-fetch.ts"` when it
    exists (or another installed read-only web-fetch extension if `web-fetch.ts`
-   isn't present; don't load two fetch extensions).
-2. **Search (load at most one so the model has zero ambiguity):** inspect
-   `pi list` and `ls "$HOME/.pi/agent/extensions/"` and pick the first usable
-   read-only web search extension in order:
-   1. `@earendil-works/pi-radius-web-search` — **only** when installed **and**
-      Radius is authenticated (`radius` appears in `pi --offline --list-models`
-      or `PI_GATEWAY_API_KEY` is set). Skip it when Radius isn't authenticated
-      so the model isn't given a broken tool.
-   2. Any other installed read-only web search package or extension (e.g.
-      `pi-web-search`, Brave, Exa, Tavily, Perplexity, Kagi, DuckDuckGo, or a
-      local `*search*.ts`). If multiple are installed, pick one whose API key
-      env var is set (or ask the user). Never load browser-automation or
-      write-capable extensions.
-   3. None available — omit the search `-e` flag and keep `web_fetch`
-      (`read,grep,find,ls,web_fetch`).
-
-Pass `--tools 'read,grep,find,ls,web_fetch,*search*,*Search*'` (quoted so the
-shell doesn't glob-expand `*`). Because only the chosen read-only extension(s)
-are loaded, `*search*,*Search*` matches common search tool names
-(`radius_web_search`, `web_search`, `brave_web_search`, `tavily_search`,
-`exa_search`, `webSearch`, etc.) while still stripping any non-search/write
-tools a package might also bundle. If a read-only search plugin uses a tool
-name without `search` in it, append that exact tool name after checking the
-extension source.
+   isn't present; don't load two fetch extensions). If neither exists and Radius
+   MCP is connected below, `mcp__radius__tools_webFetch_run` may be included
+   instead.
+2. **Search (enable at most one so the model has zero ambiguity):** check
+   `pi mcp list --json`, `pi list`, and `ls "$HOME/.pi/agent/extensions/"` and
+   pick the first usable read-only search source in order:
+   1. **Radius MCP (`radius` server in `pi mcp list --json`)** — preferred when
+      `state === "connected"` and its tools include `tools_webSearch_run`. Omit
+      `--no-mcp`, pass `-e builtin:mcp -e builtin:tool-search`, and include
+      `tool_search,mcp__radius__tools_webSearch_run` in `--tools`. Because
+      `--tools` contains a `mcp__*` entry, Pi strictly filters MCP to **only**
+      that named tool—no other MCP tools or servers (such as billing, models,
+      or write tools) are registered. (`tool_search` is required because Pi
+      MCP servers default to `codemode` exposure.)
+   2. **Installed read-only web search extension** (e.g. `pi-web-access`,
+      Brave, Exa, Tavily, Perplexity, Kagi, DuckDuckGo, legacy
+      `@earendil-works/pi-radius-web-search`, or a local `*search*.ts`) — keep
+      `--no-mcp`, pass `-e <path>`, and pass
+      `--tools 'read,grep,find,ls,web_fetch,*search*,*Search*'`. Verify that any
+      required API key / Radius auth is configured first so the model isn't
+      given a broken tool; never load browser-automation or write-capable
+      extensions. If a read-only search plugin uses a tool name without
+      `search` in it, append that exact tool name after checking its source.
+   3. **None available** — keep `--no-mcp` and omit search
+      (`--tools 'read,grep,find,ls,web_fetch'`).
 
 ## Invocation
 
@@ -84,25 +86,36 @@ prompt_file="$(mktemp)"; out_file="$(mktemp)"
 # e.g. radius/gemini-4-neon or google/gemini-4-neon.
 model="radius/gemini-4-neon"
 
-# Assemble only the installed, authenticated read-only web extensions:
+# Assemble only the installed, authenticated read-only web extensions / MCP search:
 ext_args=()
 [[ -f "$HOME/.pi/agent/extensions/web-fetch.ts" ]] && \
   ext_args+=(-e "$HOME/.pi/agent/extensions/web-fetch.ts")
-# Optional: at most one read-only web search extension (file or package dir from `pi list`):
-# [[ -n "${search_ext:-}" && -e "$search_ext" ]] && ext_args+=(-e "$search_ext")
+
+# Option A: Radius MCP search (when `pi mcp list --json` shows `radius` connected with `tools_webSearch_run`):
+mcp_args=(-e builtin:mcp -e builtin:tool-search)
+tools_arg='read,grep,find,ls,web_fetch,tool_search,mcp__radius__tools_webSearch_run'
+
+# Option B: Installed search extension instead of Radius MCP:
+# mcp_args=(--no-mcp)
+# ext_args+=(-e "$search_ext")
+# tools_arg='read,grep,find,ls,web_fetch,*search*,*Search*'
+
+# Option C: No search available (fetch only):
+# mcp_args=(--no-mcp)
+# tools_arg='read,grep,find,ls,web_fetch'
 
 pi -p --model "$model" --thinking high \
-  --tools 'read,grep,find,ls,web_fetch,*search*,*Search*' \
-  --no-session --no-context-files --no-extensions "${ext_args[@]}" \
-  --no-skills --no-mcp --offline \
+  --tools "$tools_arg" \
+  --no-session --no-context-files --no-extensions "${ext_args[@]}" "${mcp_args[@]}" \
+  --no-skills --offline \
   @"$prompt_file" "Follow the instructions in the attached file." \
   > "$out_file" 2>&1
 ```
 
 If web access is unnecessary (or the repository is untrusted — see SKILL.md
-Safety), omit `ext_args` and pass `--tools read,grep,find,ls --no-extensions`.
+Safety), omit `ext_args` and pass `--tools read,grep,find,ls --no-extensions --no-mcp`.
 If web search or fetch was specifically needed for the prompt and no matching
-extension is installed, ask the user before proceeding without it.
+source is available, ask the user before proceeding without it.
 
 ### Pure self-contained Q&A (no repo or web inspection)
 
@@ -119,9 +132,10 @@ pi -p --model "$model" --thinking high \
 Then `Read` `$out_file`. Swap the first paragraph per `SKILL.md → Review Modes`,
 and swap `git diff HEAD` for branch/commit scope per `SKILL.md → Scope Helpers`.
 
-- **Isolation flags:** `--no-session --no-context-files --no-skills --no-mcp`
-  keep your local pi setup isolated; `--offline` skips startup update checks
-  (model calls and web tools still go out).
+- **Isolation flags:** `--no-session --no-context-files --no-skills` keep your
+  local pi setup isolated (`--no-mcp` is also passed unless using Radius MCP's
+  allowlisted search tool via `--tools`); `--offline` skips startup update
+  checks (model calls and web/MCP tools still go out).
 - **Thinking:** `--thinking` takes `off|minimal|low|medium|high|xhigh|max`
   (`high` for standard reviews; `xhigh`/`max` for adversarial/hard design).
 - **Parallel / background:** run one Bash call per model (each with its own
@@ -135,7 +149,7 @@ and swap `git diff HEAD` for branch/commit scope per `SKILL.md → Scope Helpers
 | `pi: command not found` | `npm i -g @earendil-works/pi-coding-agent` |
 | "No models available" / no authenticated provider for the requested model | Tell user to log in: run `pi auth login <provider>` (or `/login` in `pi`), or set that provider's API key env var. For Radius, verify status with `pi auth check --provider radius` (do **not** run `pi auth print-bearer-token --provider radius` from an agent — it prints a live OAuth token to stdout; reserve that for manual debugging in the user's own shell) |
 | Radius ToS not accepted (HTTP 403 / terms error) | Stop and tell the user to accept the latest Radius Terms of Service (via the Radius dashboard or `/login radius`), then retry. Ask before switching to a direct provider |
-| No web search extension installed (or Radius unauthenticated for `pi-radius-web-search`) | Omit the search `-e` flag and keep `web_fetch` (`--tools read,grep,find,ls,web_fetch`). Only stop and ask if the prompt specifically required live web search |
+| No web search source available (neither connected Radius MCP nor an authenticated search extension) | Pass `--no-mcp`, omit any search `-e` flag, and keep `web_fetch` (`--tools read,grep,find,ls,web_fetch`). Only stop and ask if the prompt specifically required live web search |
 | Missing `web-fetch.ts` | Sync `~/.pi/agent/extensions/web-fetch.ts` (via dotfiles `sync.sh`), use another installed read-only web-fetch extension, or omit fetch if unnecessary |
 | Selected provider fails at runtime (quota, region, key) | Ask the user before retrying the same model via another provider (`google/`, `openai/`, `openrouter/...`, etc.) |
 | Model not found | `pi update --models` to refresh model catalogs, then `pi --offline --list-models <search>` |

@@ -5,7 +5,6 @@
   "packages": [
     "npm:@pi-archimedes/session-name",
     "npm:pi-btw",
-    "npm:@earendil-works/pi-radius-web-search",
     "npm:pi-worktrunk"
   ],
   "extensionChangelogVersions": {

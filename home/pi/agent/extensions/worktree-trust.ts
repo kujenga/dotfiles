@@ -36,6 +36,8 @@ import { getAgentDir, ProjectTrustStore } from "@earendil-works/pi-coding-agent"
 
 const execFileAsync = promisify(execFile);
 const GIT_TIMEOUT_MS = 3_000;
+const MAX_GITDIR_POINTER_BYTES = 4_096;
+const MAX_DOTGIT_BIRTHTIME_SKEW_MS = 5_000;
 
 export interface GitWorktreeInfo {
   toplevel: string;
@@ -49,16 +51,26 @@ export interface PorcelainWorktreeEntry {
   prunable: boolean;
 }
 
-export type GitWorktreeInspector = (cwd: string) => Promise<GitWorktreeInfo | null>;
-export type GitWorktreeListRunner = (mainRepoRoot: string) => Promise<PorcelainWorktreeEntry[]>;
+export type GitWorktreeInspector = (cwd: string, gitBin?: string) => Promise<GitWorktreeInfo | null>;
+export type GitWorktreeListRunner = (
+  mainRepoRoot: string,
+  commonDir?: string,
+  gitBin?: string,
+) => Promise<PorcelainWorktreeEntry[]>;
+
+const realpathNative = typeof realpathSync.native === "function" ? realpathSync.native : realpathSync;
+
+export function strictCanonicalizePath(targetPath: string): string | null {
+  try {
+    return realpathNative(resolve(targetPath));
+  } catch {
+    return null;
+  }
+}
 
 export function canonicalizePath(targetPath: string): string {
   const resolved = resolve(targetPath);
-  try {
-    return realpathSync(resolved);
-  } catch {
-    return resolved;
-  }
+  return strictCanonicalizePath(resolved) ?? resolved;
 }
 
 function pathsMatch(a: string, b: string): boolean {
@@ -81,50 +93,72 @@ function isPathWithin(child: string, parent: string): boolean {
   return normChild.startsWith(prefix);
 }
 
-export function cleanGitEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value === undefined) {
-      continue;
+function isTrustedOwnerAndMode(uid: number, mode: number): boolean {
+  if (typeof process.getuid !== "function") {
+    return true;
+  }
+  const currentUid = process.getuid();
+  if (uid !== 0 && uid !== currentUid) {
+    return false;
+  }
+  // Reject group- or world-writable binaries/directories.
+  return (mode & 0o022) === 0;
+}
+
+export function cleanGitEnv(gitBinDir?: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+  };
+  if (gitBinDir && isAbsolute(gitBinDir)) {
+    env.PATH = gitBinDir;
+  } else if (process.env.PATH) {
+    env.PATH = process.env.PATH.split(delimiter)
+      .filter((entry) => entry.length > 0 && isAbsolute(entry))
+      .join(delimiter);
+  }
+  for (const key of ["LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "SystemRoot", "WINDIR", "COMSPEC"]) {
+    const value = process.env[key];
+    if (value !== undefined) {
+      env[key] = value;
     }
-    // Strip all GIT_* overrides (case-insensitively for Windows compatibility).
-    if (key.toUpperCase().startsWith("GIT_")) {
-      continue;
-    }
-    // Drop relative PATH entries (e.g. "." or "./bin") so an untrusted checkout cannot shadow git.
-    if (key.toUpperCase() === "PATH") {
-      env[key] = value
-        .split(delimiter)
-        .filter((entry) => entry.length > 0 && isAbsolute(entry))
-        .join(delimiter);
-      continue;
-    }
-    env[key] = value;
   }
   return env;
 }
 
-function stripTrailingNewline(line: string): string {
-  return line.replace(/\r$/u, "");
-}
-
-export function resolveTrustedGitBinary(pathValue: string | undefined = process.env.PATH): string | null {
+export function resolveTrustedGitBinary(
+  pathValue: string | undefined = process.env.PATH,
+  untrustedCwd?: string,
+): string | null {
   if (!pathValue) {
     return null;
   }
+  const canonicalUntrustedCwd = untrustedCwd ? strictCanonicalizePath(untrustedCwd) : null;
   const binaryName = process.platform === "win32" ? "git.exe" : "git";
+
   for (const dir of pathValue.split(delimiter)) {
     if (!dir || !isAbsolute(dir)) {
       continue;
     }
+    const canonicalDir = strictCanonicalizePath(dir);
+    if (!canonicalDir) {
+      continue;
+    }
+    if (canonicalUntrustedCwd && isPathWithin(canonicalDir, canonicalUntrustedCwd)) {
+      continue;
+    }
     const candidate = join(dir, binaryName);
     try {
-      const stat = statSync(candidate);
-      if (!stat.isFile()) {
+      const dirStat = statSync(canonicalDir);
+      if (!dirStat.isDirectory() || !isTrustedOwnerAndMode(dirStat.uid, dirStat.mode)) {
+        continue;
+      }
+      const binStat = statSync(candidate);
+      if (!binStat.isFile() || !isTrustedOwnerAndMode(binStat.uid, binStat.mode)) {
         continue;
       }
       accessSync(candidate, constants.X_OK);
-      return candidate;
+      return strictCanonicalizePath(candidate) ?? candidate;
     } catch {
       continue;
     }
@@ -132,8 +166,12 @@ export function resolveTrustedGitBinary(pathValue: string | undefined = process.
   return null;
 }
 
-export const defaultGitWorktreeInspector: GitWorktreeInspector = async (cwd: string) => {
-  const gitBin = resolveTrustedGitBinary();
+function stripTrailingNewline(line: string): string {
+  return line.replace(/\r$/u, "");
+}
+
+export const defaultGitWorktreeInspector: GitWorktreeInspector = async (cwd: string, providedGitBin?: string) => {
+  const gitBin = providedGitBin ?? resolveTrustedGitBinary(process.env.PATH, cwd);
   if (!gitBin) {
     return null;
   }
@@ -155,7 +193,7 @@ export const defaultGitWorktreeInspector: GitWorktreeInspector = async (cwd: str
       {
         encoding: "utf8",
         timeout: GIT_TIMEOUT_MS,
-        env: cleanGitEnv(),
+        env: cleanGitEnv(dirname(gitBin)),
       },
     );
     const raw = stdout.replace(/\r?\n$/u, "");
@@ -209,32 +247,27 @@ export function parsePorcelainWorktreesZ(stdout: string): PorcelainWorktreeEntry
   return entries;
 }
 
-export const defaultGitWorktreeListRunner: GitWorktreeListRunner = async (mainRepoRoot: string) => {
-  const gitBin = resolveTrustedGitBinary();
+export const defaultGitWorktreeListRunner: GitWorktreeListRunner = async (
+  mainRepoRoot: string,
+  commonDir?: string,
+  providedGitBin?: string,
+) => {
+  const gitBin = providedGitBin ?? resolveTrustedGitBinary();
   if (!gitBin) {
     return [];
   }
+  const args = ["-C", mainRepoRoot];
+  if (commonDir) {
+    args.push(`--git-dir=${commonDir}`);
+  }
+  args.push("-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null", "worktree", "list", "--porcelain", "-z");
+
   try {
-    const { stdout } = await execFileAsync(
-      gitBin,
-      [
-        "-C",
-        mainRepoRoot,
-        "-c",
-        "core.fsmonitor=",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "worktree",
-        "list",
-        "--porcelain",
-        "-z",
-      ],
-      {
-        encoding: "utf8",
-        timeout: GIT_TIMEOUT_MS,
-        env: cleanGitEnv(),
-      },
-    );
+    const { stdout } = await execFileAsync(gitBin, args, {
+      encoding: "utf8",
+      timeout: GIT_TIMEOUT_MS,
+      env: cleanGitEnv(dirname(gitBin)),
+    });
     return parsePorcelainWorktreesZ(stdout);
   } catch {
     return [];
@@ -251,16 +284,21 @@ export interface WorktreeCandidate {
 export async function inspectWorktreeCandidate(
   cwd: string,
   inspectWorktree: GitWorktreeInspector = defaultGitWorktreeInspector,
+  gitBin?: string,
 ): Promise<WorktreeCandidate | null> {
-  const info = await inspectWorktree(cwd);
+  const info = await inspectWorktree(cwd, gitBin);
   if (!info) {
     return null;
   }
 
-  const canonicalCwd = canonicalizePath(cwd);
-  const resolvedToplevel = canonicalizePath(resolve(cwd, info.toplevel));
-  const resolvedGitDir = canonicalizePath(resolve(cwd, info.gitDir));
-  const resolvedCommonDir = canonicalizePath(resolve(cwd, info.commonDir));
+  const canonicalCwd = strictCanonicalizePath(cwd);
+  const resolvedToplevel = strictCanonicalizePath(resolve(cwd, info.toplevel));
+  const resolvedGitDir = strictCanonicalizePath(resolve(cwd, info.gitDir));
+  const resolvedCommonDir = strictCanonicalizePath(resolve(cwd, info.commonDir));
+
+  if (!canonicalCwd || !resolvedToplevel || !resolvedGitDir || !resolvedCommonDir) {
+    return null;
+  }
 
   // Ensure cwd is actually contained within the reported worktree toplevel.
   if (!isPathWithin(canonicalCwd, resolvedToplevel)) {
@@ -273,13 +311,13 @@ export async function inspectWorktreeCandidate(
   }
 
   // Require resolvedGitDir to be an admin entry directly under <commonDir>/worktrees/<id>.
-  const worktreesAdminParent = canonicalizePath(join(resolvedCommonDir, "worktrees"));
-  if (!pathsMatch(dirname(resolvedGitDir), worktreesAdminParent)) {
+  const worktreesAdminParent = strictCanonicalizePath(join(resolvedCommonDir, "worktrees"));
+  if (!worktreesAdminParent || !pathsMatch(dirname(resolvedGitDir), worktreesAdminParent)) {
     return null;
   }
 
-  const mainRepoRoot = canonicalizePath(dirname(resolvedCommonDir));
-  if (pathsMatch(resolvedToplevel, mainRepoRoot)) {
+  const mainRepoRoot = strictCanonicalizePath(dirname(resolvedCommonDir));
+  if (!mainRepoRoot || pathsMatch(resolvedToplevel, mainRepoRoot)) {
     return null;
   }
 
@@ -291,31 +329,26 @@ export async function inspectWorktreeCandidate(
   };
 }
 
-const MAX_GITDIR_POINTER_BYTES = 4096;
-
-export function verifyGitdirBackPointer(candidate: WorktreeCandidate): boolean {
-  const gitdirFile = join(candidate.gitDir, "gitdir");
+function readBoundedRegularFile(filePath: string): { content: string; birthtimeMs: number } | null {
   let fd: number | undefined;
   try {
     const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
-    fd = openSync(gitdirFile, flags);
+    fd = openSync(filePath, flags);
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size === 0 || stat.size > MAX_GITDIR_POINTER_BYTES) {
-      return false;
+      return null;
     }
     const buf = Buffer.allocUnsafe(MAX_GITDIR_POINTER_BYTES + 1);
     const bytesRead = readSync(fd, buf, 0, buf.length, 0);
     if (bytesRead === 0 || bytesRead > MAX_GITDIR_POINTER_BYTES) {
-      return false;
+      return null;
     }
-    const gitdirPointer = buf.subarray(0, bytesRead).toString("utf8").replace(/\r?\n$/u, "");
-    if (gitdirPointer.length === 0) {
-      return false;
-    }
-    const targetDotGit = canonicalizePath(resolve(candidate.gitDir, gitdirPointer));
-    return pathsMatch(targetDotGit, join(candidate.toplevel, ".git"));
+    return {
+      content: buf.subarray(0, bytesRead).toString("utf8"),
+      birthtimeMs: stat.birthtimeMs,
+    };
   } catch {
-    return false;
+    return null;
   } finally {
     if (fd !== undefined) {
       try {
@@ -327,14 +360,71 @@ export function verifyGitdirBackPointer(candidate: WorktreeCandidate): boolean {
   }
 }
 
+export function verifyGitdirBackPointer(candidate: WorktreeCandidate): boolean {
+  const gitdirFile = join(candidate.gitDir, "gitdir");
+  const file = readBoundedRegularFile(gitdirFile);
+  if (!file) {
+    return false;
+  }
+  const gitdirPointer = file.content.replace(/\r?\n$/u, "");
+  if (gitdirPointer.length === 0) {
+    return false;
+  }
+  const targetDotGit = strictCanonicalizePath(resolve(candidate.gitDir, gitdirPointer));
+  return targetDotGit !== null && pathsMatch(targetDotGit, join(candidate.toplevel, ".git"));
+}
+
+export function verifyForwardDotGit(candidate: WorktreeCandidate): boolean {
+  try {
+    const toplevelStat = statSync(candidate.toplevel);
+    if (!toplevelStat.isDirectory() || !isTrustedOwnerAndMode(toplevelStat.uid, toplevelStat.mode)) {
+      return false;
+    }
+    const dotGitPath = join(candidate.toplevel, ".git");
+    const dotGitFile = readBoundedRegularFile(dotGitPath);
+    if (!dotGitFile) {
+      return false;
+    }
+    const dotGitStat = statSync(dotGitPath);
+    if (!isTrustedOwnerAndMode(dotGitStat.uid, dotGitStat.mode)) {
+      return false;
+    }
+
+    const line = dotGitFile.content.replace(/\r?\n$/u, "");
+    if (!line.startsWith("gitdir: ")) {
+      return false;
+    }
+    const rawTarget = line.slice("gitdir: ".length);
+    const resolvedTarget = strictCanonicalizePath(resolve(candidate.toplevel, rawTarget));
+    if (!resolvedTarget || !pathsMatch(resolvedTarget, candidate.gitDir)) {
+      return false;
+    }
+
+    // Reject stale admin entries reused by a much newer recreated `.git` file.
+    const adminStat = statSync(candidate.gitDir);
+    if (
+      dotGitFile.birthtimeMs > 0 &&
+      adminStat.birthtimeMs > 0 &&
+      dotGitFile.birthtimeMs - adminStat.birthtimeMs > MAX_DOTGIT_BIRTHTIME_SKEW_MS
+    ) {
+      return false;
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function verifyWorktreeRegistration(
   candidate: WorktreeCandidate,
   listWorktrees: GitWorktreeListRunner = defaultGitWorktreeListRunner,
+  gitBin?: string,
 ): Promise<boolean> {
-  if (!verifyGitdirBackPointer(candidate)) {
+  if (!verifyGitdirBackPointer(candidate) || !verifyForwardDotGit(candidate)) {
     return false;
   }
-  const entries = await listWorktrees(candidate.mainRepoRoot);
+  const entries = await listWorktrees(candidate.mainRepoRoot, candidate.commonDir, gitBin);
   const hasMainCheckout = entries.some(
     (entry) => !entry.bare && !entry.prunable && pathsMatch(entry.path, candidate.mainRepoRoot),
   );
@@ -349,11 +439,15 @@ export async function resolveMainRepoRoot(
   inspectWorktree: GitWorktreeInspector = defaultGitWorktreeInspector,
   listWorktrees: GitWorktreeListRunner = defaultGitWorktreeListRunner,
 ): Promise<string | null> {
-  const candidate = await inspectWorktreeCandidate(cwd, inspectWorktree);
+  const gitBin =
+    inspectWorktree === defaultGitWorktreeInspector || listWorktrees === defaultGitWorktreeListRunner
+      ? (resolveTrustedGitBinary(process.env.PATH, cwd) ?? undefined)
+      : undefined;
+  const candidate = await inspectWorktreeCandidate(cwd, inspectWorktree, gitBin);
   if (!candidate) {
     return null;
   }
-  const verified = await verifyWorktreeRegistration(candidate, listWorktrees);
+  const verified = await verifyWorktreeRegistration(candidate, listWorktrees, gitBin);
   return verified ? candidate.mainRepoRoot : null;
 }
 
@@ -376,7 +470,14 @@ export async function evaluateWorktreeTrust(
     return { trusted: "undecided" };
   }
 
-  const candidate = await inspectWorktreeCandidate(cwd, options?.inspectWorktree);
+  const usesDefaultGit =
+    options?.inspectWorktree === undefined || options?.listWorktrees === undefined;
+  const gitBin = usesDefaultGit ? (resolveTrustedGitBinary(process.env.PATH, cwd) ?? undefined) : undefined;
+  if (usesDefaultGit && !gitBin) {
+    return { trusted: "undecided" };
+  }
+
+  const candidate = await inspectWorktreeCandidate(cwd, options?.inspectWorktree, gitBin);
   if (!candidate) {
     return { trusted: "undecided" };
   }
@@ -391,8 +492,20 @@ export async function evaluateWorktreeTrust(
     return { trusted: "undecided" };
   }
 
-  const verified = await verifyWorktreeRegistration(candidate, options?.listWorktrees);
+  const verified = await verifyWorktreeRegistration(candidate, options?.listWorktrees, gitBin);
   if (!verified) {
+    return { trusted: "undecided" };
+  }
+
+  // Re-verify trust.json right before returning "yes" to narrow in-flight revocation races.
+  try {
+    if (store.getEntry(cwd) !== null || store.getEntry(candidate.toplevel) !== null) {
+      return { trusted: "undecided" };
+    }
+    if (store.getEntry(candidate.mainRepoRoot)?.decision !== true) {
+      return { trusted: "undecided" };
+    }
+  } catch {
     return { trusted: "undecided" };
   }
 

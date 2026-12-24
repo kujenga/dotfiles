@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -45,28 +45,62 @@ describe("worktree-trust extension registration", () => {
 });
 
 describe("git env and porcelain parsing helpers", () => {
-  it("strips all GIT_* env vars and relative PATH entries", () => {
+  it("builds a minimal allowlisted git env and rejects untrusted git binaries", () => {
     const prevGitDir = process.env.GIT_DIR;
-    const prevGitCfg = process.env.GIT_CONFIG_PARAMETERS;
+    const prevLd = process.env.LD_PRELOAD;
+    const prevDyld = process.env.DYLD_INSERT_LIBRARIES;
+    const prevDevDir = process.env.DEVELOPER_DIR;
     const prevPath = process.env.PATH;
     try {
       process.env.GIT_DIR = "/tmp/evil";
-      process.env.GIT_CONFIG_PARAMETERS = "'core.fsmonitor=evil'";
-      process.env.PATH = [".", "./bin", "/usr/bin", "/bin"].join(delimiter);
+      process.env.LD_PRELOAD = "/tmp/evil.so";
+      process.env.DYLD_INSERT_LIBRARIES = "/tmp/evil.dylib";
+      process.env.DEVELOPER_DIR = "/tmp/evil-dev";
 
-      const cleaned = cleanGitEnv();
+      const cleaned = cleanGitEnv("/usr/bin");
       assert.equal(cleaned.GIT_DIR, undefined);
-      assert.equal(cleaned.GIT_CONFIG_PARAMETERS, undefined);
-      assert.equal(cleaned.PATH, ["/usr/bin", "/bin"].join(delimiter));
+      assert.equal(cleaned.LD_PRELOAD, undefined);
+      assert.equal(cleaned.DYLD_INSERT_LIBRARIES, undefined);
+      assert.equal(cleaned.DEVELOPER_DIR, undefined);
+      assert.equal(cleaned.GIT_CONFIG_NOSYSTEM, "1");
+      assert.equal(cleaned.GIT_CONFIG_GLOBAL, "/dev/null");
+      assert.equal(cleaned.PATH, "/usr/bin");
+
       assert.equal(resolveTrustedGitBinary([".", "./bin"].join(delimiter)), null);
       assert.ok(resolveTrustedGitBinary(prevPath)?.startsWith("/") || process.platform === "win32");
     } finally {
       if (prevGitDir === undefined) delete process.env.GIT_DIR;
       else process.env.GIT_DIR = prevGitDir;
-      if (prevGitCfg === undefined) delete process.env.GIT_CONFIG_PARAMETERS;
-      else process.env.GIT_CONFIG_PARAMETERS = prevGitCfg;
+      if (prevLd === undefined) delete process.env.LD_PRELOAD;
+      else process.env.LD_PRELOAD = prevLd;
+      if (prevDyld === undefined) delete process.env.DYLD_INSERT_LIBRARIES;
+      else process.env.DYLD_INSERT_LIBRARIES = prevDyld;
+      if (prevDevDir === undefined) delete process.env.DEVELOPER_DIR;
+      else process.env.DEVELOPER_DIR = prevDevDir;
       if (prevPath === undefined) delete process.env.PATH;
       else process.env.PATH = prevPath;
+    }
+  });
+
+  it("skips git binaries inside untrustedCwd or world-writable PATH directories", () => {
+    const tempDir = realpathSync(mkdtempSync(join(tmpdir(), "pi-wt-gitbin-")));
+    try {
+      const untrustedRepo = join(tempDir, "repo");
+      const repoBin = join(untrustedRepo, ".venv", "bin");
+      const writableBin = join(tempDir, "writable-bin");
+      mkdirSync(repoBin, { recursive: true });
+      mkdirSync(writableBin, { recursive: true });
+      for (const dir of [repoBin, writableBin]) {
+        const fakeGit = join(dir, "git");
+        writeFileSync(fakeGit, "#!/bin/sh\nexit 0\n", "utf8");
+        chmodSync(fakeGit, 0o755);
+      }
+      chmodSync(writableBin, 0o777);
+
+      const pathWithUntrusted = [repoBin, writableBin].join(delimiter);
+      assert.equal(resolveTrustedGitBinary(pathWithUntrusted, untrustedRepo), null);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
     }
   });
 
@@ -246,5 +280,30 @@ describe("git worktree trust inheritance (integration)", () => {
 
     assert.equal(await resolveMainRepoRoot(bareWorktree), null);
     assert.deepEqual(await evaluateWorktreeTrust(bareWorktree, { agentDir }), { trusted: "undecided" });
+  });
+
+  it("respects a saved denial even when accessed through a symlinked path", async () => {
+    writeTrust({ [mainRepo]: true, [worktree]: false });
+    const symlinkWt = join(sandbox, "wt-link");
+    symlinkSync(worktree, symlinkWt);
+
+    assert.deepEqual(await evaluateWorktreeTrust(symlinkWt, { agentDir }), { trusted: "undecided" });
+  });
+
+  it("returns undecided if main repo trust is revoked mid-evaluation", async () => {
+    writeTrust({ [mainRepo]: true });
+
+    const result = await evaluateWorktreeTrust(worktree, {
+      agentDir,
+      listWorktrees: async (root) => {
+        // Simulate concurrent revocation while git worktree list runs.
+        writeTrust({ [mainRepo]: false });
+        return [
+          { path: root, bare: false, prunable: false },
+          { path: worktree, bare: false, prunable: false },
+        ];
+      },
+    });
+    assert.deepEqual(result, { trusted: "undecided" });
   });
 });

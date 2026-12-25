@@ -15,6 +15,8 @@ const {
   parsePorcelainWorktreesZ,
   resolveMainRepoRoot,
   resolveTrustedGitBinary,
+  verifyForwardDotGit,
+  verifyGitdirBackPointer,
   verifyWorktreeRegistration,
 } = ext;
 
@@ -324,5 +326,41 @@ describe("git worktree trust inheritance (integration)", () => {
     } finally {
       rmSync(join(sandbox, "worktrees", ".agents"), { recursive: true, force: true });
     }
+  });
+
+  it("supports umask 002 group-writable worktree and .git while rejecting invalid back-pointers", async () => {
+    const candidate = await inspectWorktreeCandidate(worktree);
+    assert.ok(candidate);
+
+    // Group-writable 0775/0664 (umask 002) should still pass forward .git check.
+    chmodSync(worktree, 0o775);
+    chmodSync(join(worktree, ".git"), 0o664);
+    assert.equal(verifyForwardDotGit(candidate), true);
+
+    // Negative coverage for verifyGitdirBackPointer: mismatched, empty, oversized, symlinked.
+    const fakeAdminBase = join(sandbox, "fake-backptr");
+    mkdirSync(fakeAdminBase, { recursive: true });
+
+    const makeAdmin = (name) => {
+      const dir = join(fakeAdminBase, name);
+      mkdirSync(dir, { recursive: true });
+      return { ...candidate, gitDir: dir };
+    };
+
+    const mismatch = makeAdmin("mismatch");
+    writeFileSync(join(mismatch.gitDir, "gitdir"), `${join(sandbox, "other", ".git")}\n`, "utf8");
+    assert.equal(verifyGitdirBackPointer(mismatch), false);
+
+    const empty = makeAdmin("empty");
+    writeFileSync(join(empty.gitDir, "gitdir"), "", "utf8");
+    assert.equal(verifyGitdirBackPointer(empty), false);
+
+    const oversized = makeAdmin("oversized");
+    writeFileSync(join(oversized.gitDir, "gitdir"), "a".repeat(5000), "utf8");
+    assert.equal(verifyGitdirBackPointer(oversized), false);
+
+    const symlinked = makeAdmin("symlinked");
+    symlinkSync(join(candidate.gitDir, "gitdir"), join(symlinked.gitDir, "gitdir"));
+    assert.equal(verifyGitdirBackPointer(symlinked), false);
   });
 });

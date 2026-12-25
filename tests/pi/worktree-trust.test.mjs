@@ -87,17 +87,22 @@ describe("git env and porcelain parsing helpers", () => {
     }
   });
 
-  it("skips git binaries in world-writable PATH dirs", () => {
+  it("skips git binaries in world-writable PATH dirs or inside untrustedToplevel", () => {
     const tempDir = realpathSync(mkdtempSync(join(tmpdir(), "pi-wt-gitbin-")));
     try {
       const writableBin = join(tempDir, "writable-bin");
+      const wtDir = join(tempDir, "worktree");
+      const wtBin = join(wtDir, "bin");
       mkdirSync(writableBin, { recursive: true });
-      const fakeGit = join(writableBin, "git");
-      writeFileSync(fakeGit, "#!/bin/sh\nexit 0\n", "utf8");
-      chmodSync(fakeGit, 0o755);
+      mkdirSync(wtBin, { recursive: true });
+      for (const dir of [writableBin, wtBin]) {
+        const fakeGit = join(dir, "git");
+        writeFileSync(fakeGit, "#!/bin/sh\nexit 0\n", "utf8");
+        chmodSync(fakeGit, 0o755);
+      }
       chmodSync(writableBin, 0o777);
 
-      assert.equal(resolveTrustedGitBinary(writableBin), null);
+      assert.equal(resolveTrustedGitBinary([writableBin, wtBin].join(delimiter), wtDir), null);
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
@@ -292,7 +297,7 @@ describe("git worktree trust inheritance (integration)", () => {
     assert.deepEqual(await evaluateWorktreeTrust(symlinkWt, { agentDir }), { trusted: "undecided" });
   });
 
-  it("respects a mirrored subdirectory denial in the main repo", async () => {
+  it("respects a mirrored subdirectory denial in the main repo and blocks symlink/root bypasses", async () => {
     writeTrust({
       [mainRepo]: true,
       [join(mainRepo, "packages", "app")]: false,
@@ -300,6 +305,57 @@ describe("git worktree trust inheritance (integration)", () => {
 
     assert.deepEqual(await evaluateWorktreeTrust(worktree, { agentDir }), { trusted: "yes" });
     assert.deepEqual(await evaluateWorktreeTrust(worktreeSubdir, { agentDir }), { trusted: "undecided" });
+
+    // Denied mainRepo with trusted subpath must not authorize worktree or invoke listWorktrees.
+    let listCalls = 0;
+    writeTrust({
+      [mainRepo]: false,
+      [join(mainRepo, "packages", "app")]: true,
+    });
+    assert.deepEqual(
+      await evaluateWorktreeTrust(worktreeSubdir, {
+        agentDir,
+        listWorktrees: async () => {
+          listCalls++;
+          return [];
+        },
+      }),
+      { trusted: "undecided" },
+    );
+    assert.equal(listCalls, 0);
+
+    // Symlink inside denied mainRepo/vendor pointing back to mainRepo must not bypass denial.
+    const mainVendor = join(mainRepo, "vendor");
+    const wtVendorPkg = join(worktree, "vendor", "pkg");
+    mkdirSync(mainVendor, { recursive: true });
+    mkdirSync(wtVendorPkg, { recursive: true });
+    symlinkSync(mainRepo, join(mainVendor, "pkg"));
+    try {
+      writeTrust({
+        [mainRepo]: true,
+        [mainVendor]: false,
+      });
+      assert.deepEqual(await evaluateWorktreeTrust(wtVendorPkg, { agentDir }), { trusted: "undecided" });
+    } finally {
+      rmSync(mainVendor, { recursive: true, force: true });
+      rmSync(join(worktree, "vendor"), { recursive: true, force: true });
+    }
+  });
+
+  it("returns undecided if main repo trust is revoked mid-evaluation", async () => {
+    writeTrust({ [mainRepo]: true });
+
+    const result = await evaluateWorktreeTrust(worktree, {
+      agentDir,
+      listWorktrees: async (root) => {
+        writeTrust({ [mainRepo]: false });
+        return [
+          { path: root, bare: false, prunable: false },
+          { path: worktree, bare: false, prunable: false },
+        ];
+      },
+    });
+    assert.deepEqual(result, { trusted: "undecided" });
   });
 
   it("supports umask 002 group-writable worktree and .git while rejecting invalid back-pointers", async () => {

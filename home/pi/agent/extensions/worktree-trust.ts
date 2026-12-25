@@ -34,7 +34,7 @@ import {
   realpathSync,
   statSync,
 } from "node:fs";
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type { ExtensionAPI, ProjectTrustEventResult } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, ProjectTrustStore } from "@earendil-works/pi-coding-agent";
@@ -57,7 +57,7 @@ export interface WorktreeCandidate {
   commonDir: string;
 }
 
-export type GitWorktreeListRunner = (mainRepoRoot: string) => Promise<PorcelainWorktreeEntry[]>;
+export type GitWorktreeListRunner = (mainRepoRoot: string, untrustedToplevel?: string) => Promise<PorcelainWorktreeEntry[]>;
 
 const realpathNative = typeof realpathSync.native === "function" ? realpathSync.native : realpathSync;
 
@@ -113,10 +113,27 @@ export function cleanGitEnv(gitBinDir?: string): NodeJS.ProcessEnv {
   return env;
 }
 
-export function resolveTrustedGitBinary(pathValue: string | undefined = process.env.PATH): string | null {
+function isPathWithin(child: string, parent: string): boolean {
+  const normChild = canonicalizePath(child);
+  const normParent = canonicalizePath(parent);
+  if (pathsMatch(normChild, normParent)) {
+    return true;
+  }
+  const prefix = normParent.endsWith(sep) ? normParent : `${normParent}${sep}`;
+  if (process.platform === "win32") {
+    return normChild.toLowerCase().startsWith(prefix.toLowerCase());
+  }
+  return normChild.startsWith(prefix);
+}
+
+export function resolveTrustedGitBinary(
+  pathValue: string | undefined = process.env.PATH,
+  untrustedToplevel?: string,
+): string | null {
   if (!pathValue) {
     return null;
   }
+  const canonicalUntrusted = untrustedToplevel ? strictCanonicalizePath(untrustedToplevel) : null;
   const binaryName = process.platform === "win32" ? "git.exe" : "git";
   for (const dir of pathValue.split(delimiter)) {
     if (!dir || !isAbsolute(dir)) {
@@ -124,6 +141,9 @@ export function resolveTrustedGitBinary(pathValue: string | undefined = process.
     }
     const canonicalDir = strictCanonicalizePath(dir);
     if (!canonicalDir) {
+      continue;
+    }
+    if (canonicalUntrusted && isPathWithin(canonicalDir, canonicalUntrusted)) {
       continue;
     }
     const candidate = join(dir, binaryName);
@@ -134,6 +154,9 @@ export function resolveTrustedGitBinary(pathValue: string | undefined = process.
       }
       const canonicalBin = strictCanonicalizePath(candidate);
       if (!canonicalBin) {
+        continue;
+      }
+      if (canonicalUntrusted && isPathWithin(canonicalBin, canonicalUntrusted)) {
         continue;
       }
       const binStat = statSync(canonicalBin);
@@ -217,8 +240,11 @@ export function parsePorcelainWorktreesZ(stdout: string): PorcelainWorktreeEntry
   return entries;
 }
 
-export const defaultGitWorktreeListRunner: GitWorktreeListRunner = async (mainRepoRoot: string) => {
-  const gitBin = resolveTrustedGitBinary();
+export const defaultGitWorktreeListRunner: GitWorktreeListRunner = async (
+  mainRepoRoot: string,
+  untrustedToplevel?: string,
+) => {
+  const gitBin = resolveTrustedGitBinary(process.env.PATH, untrustedToplevel);
   if (!gitBin) {
     return [];
   }
@@ -227,6 +253,7 @@ export const defaultGitWorktreeListRunner: GitWorktreeListRunner = async (mainRe
       gitBin,
       ["-C", mainRepoRoot, "-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null", "worktree", "list", "--porcelain", "-z"],
       {
+        cwd: mainRepoRoot,
         encoding: "utf8",
         timeout: GIT_TIMEOUT_MS,
         env: cleanGitEnv(dirname(gitBin)),
@@ -352,14 +379,49 @@ export async function verifyWorktreeRegistration(
   candidate: WorktreeCandidate,
   listWorktrees: GitWorktreeListRunner = defaultGitWorktreeListRunner,
 ): Promise<boolean> {
-  const entries = await listWorktrees(candidate.mainRepoRoot);
+  const entries = await listWorktrees(candidate.mainRepoRoot, candidate.toplevel);
   const hasMainCheckout = entries.some(
     (entry) => !entry.bare && !entry.prunable && pathsMatch(entry.path, candidate.mainRepoRoot),
   );
   const hasActiveWorktree = entries.some(
     (entry) => !entry.bare && !entry.prunable && pathsMatch(entry.path, candidate.toplevel),
   );
-  return hasMainCheckout && hasActiveWorktree;
+  if (!hasMainCheckout || !hasActiveWorktree) {
+    return false;
+  }
+  return verifyForwardDotGit(candidate) && verifyGitdirBackPointer(candidate);
+}
+
+function isMainRepoSubpathTrusted(store: ProjectTrustStore, candidate: WorktreeCandidate): boolean {
+  if (store.getEntry(candidate.mainRepoRoot)?.decision !== true) {
+    return false;
+  }
+  const relSubpath = relative(candidate.toplevel, candidate.canonicalCwd);
+  if (!relSubpath) {
+    return true;
+  }
+  let current = candidate.mainRepoRoot;
+  for (const segment of relSubpath.split(sep)) {
+    if (!segment || segment === ".") {
+      continue;
+    }
+    current = join(current, segment);
+    try {
+      const stat = lstatSync(current);
+      if (stat.isSymbolicLink()) {
+        const resolved = strictCanonicalizePath(current);
+        if (!resolved || !isPathWithin(resolved, candidate.mainRepoRoot)) {
+          return false;
+        }
+      }
+    } catch {
+      // Non-existent path in mainRepoRoot is fine; still check store prefix below.
+    }
+    if (store.getEntry(current)?.decision !== true) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export async function evaluateWorktreeTrust(
@@ -385,11 +447,9 @@ export async function evaluateWorktreeTrust(
     return { trusted: "undecided" };
   }
 
-  // Check trust.json for the corresponding path in mainRepoRoot before running git there.
-  const relSubpath = relative(candidate.toplevel, candidate.canonicalCwd);
-  const mirroredMainPath = relSubpath ? join(candidate.mainRepoRoot, relSubpath) : candidate.mainRepoRoot;
+  // Verify mainRepoRoot and every mirrored subpath prefix are trusted before running git.
   try {
-    if (store.getEntry(mirroredMainPath)?.decision !== true) {
+    if (!isMainRepoSubpathTrusted(store, candidate)) {
       return { trusted: "undecided" };
     }
   } catch {
@@ -398,6 +458,15 @@ export async function evaluateWorktreeTrust(
 
   const verified = await verifyWorktreeRegistration(candidate, options?.listWorktrees);
   if (!verified) {
+    return { trusted: "undecided" };
+  }
+
+  // Re-verify trust.json right before returning "yes" to narrow in-flight revocation races.
+  try {
+    if (store.getEntry(cwd) !== null || !isMainRepoSubpathTrusted(store, candidate)) {
+      return { trusted: "undecided" };
+    }
+  } catch {
     return { trusted: "undecided" };
   }
 

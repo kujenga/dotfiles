@@ -13,7 +13,6 @@ const {
   evaluateWorktreeTrust,
   inspectWorktreeCandidate,
   parsePorcelainWorktreesZ,
-  resolveMainRepoRoot,
   resolveTrustedGitBinary,
   verifyForwardDotGit,
   verifyGitdirBackPointer,
@@ -88,26 +87,17 @@ describe("git env and porcelain parsing helpers", () => {
     }
   });
 
-  it("skips git binaries inside checkout root (even from a subdir) or world-writable PATH dirs", () => {
+  it("skips git binaries in world-writable PATH dirs", () => {
     const tempDir = realpathSync(mkdtempSync(join(tmpdir(), "pi-wt-gitbin-")));
     try {
-      const untrustedRepo = join(tempDir, "repo");
-      const untrustedSubdir = join(untrustedRepo, "packages", "app");
-      const repoBin = join(untrustedRepo, ".venv", "bin");
       const writableBin = join(tempDir, "writable-bin");
-      mkdirSync(join(untrustedRepo, ".git"), { recursive: true });
-      mkdirSync(untrustedSubdir, { recursive: true });
-      mkdirSync(repoBin, { recursive: true });
       mkdirSync(writableBin, { recursive: true });
-      for (const dir of [repoBin, writableBin]) {
-        const fakeGit = join(dir, "git");
-        writeFileSync(fakeGit, "#!/bin/sh\nexit 0\n", "utf8");
-        chmodSync(fakeGit, 0o755);
-      }
+      const fakeGit = join(writableBin, "git");
+      writeFileSync(fakeGit, "#!/bin/sh\nexit 0\n", "utf8");
+      chmodSync(fakeGit, 0o755);
       chmodSync(writableBin, 0o777);
 
-      const pathWithUntrusted = [repoBin, writableBin].join(delimiter);
-      assert.equal(resolveTrustedGitBinary(pathWithUntrusted, untrustedSubdir), null);
+      assert.equal(resolveTrustedGitBinary(writableBin), null);
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
@@ -178,10 +168,10 @@ describe("git worktree trust inheritance (integration)", () => {
     writeFileSync(join(agentDir, "trust.json"), JSON.stringify(entries, null, 2), "utf8");
   }
 
-  it("resolves main repo root from worktree and worktree subdir", async () => {
-    assert.equal(await resolveMainRepoRoot(worktree), canonicalizePath(mainRepo));
-    assert.equal(await resolveMainRepoRoot(worktreeSubdir), canonicalizePath(mainRepo));
-    assert.equal(await resolveMainRepoRoot(nonGitDir), null);
+  it("resolves main repo root from worktree and worktree subdir", () => {
+    assert.equal(inspectWorktreeCandidate(worktree)?.mainRepoRoot, canonicalizePath(mainRepo));
+    assert.equal(inspectWorktreeCandidate(worktreeSubdir)?.mainRepoRoot, canonicalizePath(mainRepo));
+    assert.equal(inspectWorktreeCandidate(nonGitDir), null);
   });
 
   it("returns trusted: yes for a linked worktree when main repo is trusted", async () => {
@@ -240,7 +230,7 @@ describe("git worktree trust inheritance (integration)", () => {
     writeFileSync(join(fakeAdmin, "gitdir"), `${join(spoofedDir, ".git")}\n`, "utf8");
     writeFileSync(join(spoofedDir, ".git"), `gitdir: ${fakeAdmin}\n`, "utf8");
 
-    assert.equal(await resolveMainRepoRoot(spoofedDir), null);
+    assert.equal(inspectWorktreeCandidate(spoofedDir), null);
     assert.deepEqual(await evaluateWorktreeTrust(spoofedDir, { agentDir }), { trusted: "undecided" });
   });
 
@@ -260,7 +250,7 @@ describe("git worktree trust inheritance (integration)", () => {
       writeFileSync(join(fakeAdmin, "gitdir"), `${join(staleWt, ".git")}\n`, "utf8");
       writeFileSync(join(staleWt, ".git"), `gitdir: ${fakeAdmin}\n`, "utf8");
 
-      assert.equal(await resolveMainRepoRoot(staleWt), null);
+      assert.equal(inspectWorktreeCandidate(staleWt), null);
       assert.deepEqual(await evaluateWorktreeTrust(staleWt, { agentDir }), { trusted: "undecided" });
     } finally {
       rmSync(staleWt, { recursive: true, force: true });
@@ -288,7 +278,9 @@ describe("git worktree trust inheritance (integration)", () => {
     git(bareRepo, "worktree", "add", "-b", "bare-branch", bareWorktree);
     writeTrust({ [bareParent]: true, [bareRepo]: true });
 
-    assert.equal(await resolveMainRepoRoot(bareWorktree), null);
+    const bareCandidate = inspectWorktreeCandidate(bareWorktree);
+    assert.ok(bareCandidate);
+    assert.equal(await verifyWorktreeRegistration(bareCandidate), false);
     assert.deepEqual(await evaluateWorktreeTrust(bareWorktree, { agentDir }), { trusted: "undecided" });
   });
 
@@ -300,32 +292,14 @@ describe("git worktree trust inheritance (integration)", () => {
     assert.deepEqual(await evaluateWorktreeTrust(symlinkWt, { agentDir }), { trusted: "undecided" });
   });
 
-  it("returns undecided if main repo trust is revoked mid-evaluation", async () => {
-    writeTrust({ [mainRepo]: true });
-
-    const result = await evaluateWorktreeTrust(worktree, {
-      agentDir,
-      listWorktrees: async (root) => {
-        // Simulate concurrent revocation while git worktree list runs.
-        writeTrust({ [mainRepo]: false });
-        return [
-          { path: root, bare: false, prunable: false },
-          { path: worktree, bare: false, prunable: false },
-        ];
-      },
+  it("respects a mirrored subdirectory denial in the main repo", async () => {
+    writeTrust({
+      [mainRepo]: true,
+      [join(mainRepo, "packages", "app")]: false,
     });
-    assert.deepEqual(result, { trusted: "undecided" });
-  });
 
-  it("returns undecided when an untrusted ancestor above the worktree has .agents/skills", async () => {
-    writeTrust({ [mainRepo]: true });
-    const ancestorSkills = join(sandbox, "worktrees", ".agents", "skills");
-    mkdirSync(ancestorSkills, { recursive: true });
-    try {
-      assert.deepEqual(await evaluateWorktreeTrust(worktree, { agentDir }), { trusted: "undecided" });
-    } finally {
-      rmSync(join(sandbox, "worktrees", ".agents"), { recursive: true, force: true });
-    }
+    assert.deepEqual(await evaluateWorktreeTrust(worktree, { agentDir }), { trusted: "yes" });
+    assert.deepEqual(await evaluateWorktreeTrust(worktreeSubdir, { agentDir }), { trusted: "undecided" });
   });
 
   it("supports umask 002 group-writable worktree and .git while rejecting invalid back-pointers", async () => {

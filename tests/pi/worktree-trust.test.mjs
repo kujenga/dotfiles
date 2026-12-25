@@ -324,21 +324,17 @@ describe("git worktree trust inheritance (integration)", () => {
     );
     assert.equal(listCalls, 0);
 
-    // Symlink inside denied mainRepo/vendor pointing back to mainRepo must not bypass denial.
-    const mainVendor = join(mainRepo, "vendor");
-    const wtVendorPkg = join(worktree, "vendor", "pkg");
-    mkdirSync(mainVendor, { recursive: true });
-    mkdirSync(wtVendorPkg, { recursive: true });
-    symlinkSync(mainRepo, join(mainVendor, "pkg"));
+    // Symlink in mainRepo (even without parent denial) must fail closed on branch symlink-vs-dir divergence.
+    const mainEscape = join(mainRepo, "escape");
+    const wtEscape = join(worktree, "escape");
+    symlinkSync(sandbox, mainEscape);
+    mkdirSync(wtEscape, { recursive: true });
     try {
-      writeTrust({
-        [mainRepo]: true,
-        [mainVendor]: false,
-      });
-      assert.deepEqual(await evaluateWorktreeTrust(wtVendorPkg, { agentDir }), { trusted: "undecided" });
+      writeTrust({ [mainRepo]: true });
+      assert.deepEqual(await evaluateWorktreeTrust(wtEscape, { agentDir }), { trusted: "undecided" });
     } finally {
-      rmSync(mainVendor, { recursive: true, force: true });
-      rmSync(join(worktree, "vendor"), { recursive: true, force: true });
+      rmSync(mainEscape, { force: true });
+      rmSync(wtEscape, { recursive: true, force: true });
     }
   });
 

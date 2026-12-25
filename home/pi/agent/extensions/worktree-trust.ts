@@ -134,6 +134,9 @@ export function resolveTrustedGitBinary(
     return null;
   }
   const canonicalUntrusted = untrustedToplevel ? strictCanonicalizePath(untrustedToplevel) : null;
+  if (untrustedToplevel && !canonicalUntrusted) {
+    return null;
+  }
   const binaryName = process.platform === "win32" ? "git.exe" : "git";
   for (const dir of pathValue.split(delimiter)) {
     if (!dir || !isAbsolute(dir)) {
@@ -409,10 +412,8 @@ function isMainRepoSubpathTrusted(store: ProjectTrustStore, candidate: WorktreeC
     try {
       const stat = lstatSync(current);
       if (stat.isSymbolicLink()) {
-        const resolved = strictCanonicalizePath(current);
-        if (!resolved || !isPathWithin(resolved, candidate.mainRepoRoot)) {
-          return false;
-        }
+        // Any symlink encountered here means mainRepo and worktree diverged on symlink vs dir.
+        return false;
       }
     } catch {
       // Non-existent path in mainRepoRoot is fine; still check store prefix below.

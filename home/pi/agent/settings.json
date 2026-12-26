@@ -1,11 +1,14 @@
 {
   "lastChangelogVersion": "1.10.0",
   "defaultProvider": "radius",
-  "defaultModel": "gemini-4-hydrogen",
+  "defaultModel": "gemini-helium",
+  "defaultThinkingLevel": "high",
   "packages": [
     "npm:@pi-archimedes/session-name",
     "npm:pi-btw",
-    "npm:pi-worktrunk"
+    "npm:pi-worktrunk",
+    "npm:pi-subagents",
+    "npm:pi-context-view"
   ],
   "extensionChangelogVersions": {
     "{\"source\":\"npm:pi-side-chat\",\"scope\":\"user\"}": "0.4.0"

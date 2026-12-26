@@ -130,16 +130,16 @@ HOME="$TMP_LEGACY" "$REPO_ROOT/sync.sh" -O agents/skills/consult >/dev/null
 [[ ! -e "$TMP_LEGACY/.agents/skills/consult/consult" && ! -L "$TMP_LEGACY/.agents/skills/consult/consult" ]] \
   || fail "-O created symlink loop inside ~/.agents/skills/consult"
 
-# 10. Pi-only skills under pi/agent/skills/ sync to ~/.pi/agent/skills/ only,
-#     without populating ~/.agents/skills/ or ~/.claude/skills/.
-TMP_PI_SKILL="$TMP_ROOT/pi-skill"
-mkdir -p "$TMP_PI_SKILL"
-HOME="$TMP_PI_SKILL" "$REPO_ROOT/sync.sh" -o pi/agent/skills/ship >/dev/null
-[[ -f "$TMP_PI_SKILL/.pi/agent/skills/ship/SKILL.md" ]] || fail "missing ~/.pi/agent/skills/ship/SKILL.md"
-[[ -f "$TMP_PI_SKILL/.pi/agent/skills/ship/references/folding.md" ]] || fail "missing ship reference file"
-[[ ! -e "$TMP_PI_SKILL/.agents/skills/ship" && ! -L "$TMP_PI_SKILL/.agents/skills/ship" ]] \
-  || fail "Pi-only skill ship should not sync to ~/.agents/skills/ship"
-[[ ! -e "$TMP_PI_SKILL/.claude/skills/ship" && ! -L "$TMP_PI_SKILL/.claude/skills/ship" ]] \
-  || fail "Pi-only skill ship should not be symlinked into ~/.claude/skills/ship"
+# 10. Shared skill ship-it syncs to ~/.agents/skills/ and symlinks into ~/.claude/skills/,
+#     without populating ~/.pi/agent/skills/.
+TMP_SHARED_SKILL="$TMP_ROOT/shared-skill"
+mkdir -p "$TMP_SHARED_SKILL"
+HOME="$TMP_SHARED_SKILL" "$REPO_ROOT/sync.sh" -o agents/skills/ship-it >/dev/null
+[[ -f "$TMP_SHARED_SKILL/.agents/skills/ship-it/SKILL.md" ]] || fail "missing ~/.agents/skills/ship-it/SKILL.md"
+[[ -f "$TMP_SHARED_SKILL/.agents/skills/ship-it/references/folding.md" ]] || fail "missing ship-it reference file"
+[[ "$(readlink "$TMP_SHARED_SKILL/.claude/skills/ship-it")" == "../../.agents/skills/ship-it" ]] \
+  || fail "bad ~/.claude/skills/ship-it symlink"
+[[ ! -e "$TMP_SHARED_SKILL/.pi/agent/skills/ship-it" && ! -L "$TMP_SHARED_SKILL/.pi/agent/skills/ship-it" ]] \
+  || fail "shared skill ship-it should not sync to ~/.pi/agent/skills/ship-it"
 
 echo "PASS: sync.sh tests"

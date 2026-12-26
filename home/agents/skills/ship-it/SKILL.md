@@ -1,12 +1,12 @@
 ---
-name: ship
+name: ship-it
 description: |
   Finish a feature branch or PR with independent /consult review, fixes, verification
-  and optional publishing. Use for /ship, "ship this branch", "finish this PR" or
+  and optional publishing. Use for /ship-it, "ship this branch", "finish this PR" or
   requests to run the review-fix-push loop.
 ---
 
-# Ship
+# Ship It
 
 Bring one branch to merge readiness. Handle reversible work autonomously and stop
 short of merging. Honor the user's scope and repository rules throughout.
@@ -49,7 +49,7 @@ let a CLI like `codex review --base` re-derive scope) with the project conventio
 commit messages (`git log <mb>..<reviewed_sha>`), requested focus and any
 non-obvious design intent from the session. Choose complementary models from different labs, excluding
 the host, and honor requested reviewers. Supply routine choices and inherit
-`/consult`'s diff-size, trust and fallback stops while `/ship`'s triage governs
+`/consult`'s diff-size, trust and fallback stops while `/ship-it`'s triage governs
 fixes. Require a usable response each round and from every explicitly requested
 reviewer.
 

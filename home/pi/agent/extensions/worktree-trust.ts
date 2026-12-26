@@ -92,6 +92,34 @@ function isTrustedOwnerAndNotWorldWritable(uid: number, mode: number): boolean {
   return (mode & 0o002) === 0;
 }
 
+function isTrustedBinaryAndAncestors(targetPath: string): boolean {
+  if (typeof process.getuid !== "function") {
+    return true;
+  }
+  const currentUid = process.getuid();
+  let current = targetPath;
+  while (true) {
+    try {
+      const stat = lstatSync(current);
+      if (stat.uid !== 0 && stat.uid !== currentUid) {
+        return false;
+      }
+      // Reject group- or world-writable binaries/ancestors (unless sticky dir like /tmp).
+      const isStickyDir = stat.isDirectory() && (stat.mode & 0o1000) !== 0;
+      if (!isStickyDir && (stat.mode & 0o022) !== 0) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      return true;
+    }
+    current = parent;
+  }
+}
+
 export function cleanGitEnv(gitBinDir?: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     GIT_CONFIG_NOSYSTEM: "1",
@@ -163,7 +191,7 @@ export function resolveTrustedGitBinary(
         continue;
       }
       const binStat = statSync(canonicalBin);
-      if (!binStat.isFile() || !isTrustedOwnerAndNotWorldWritable(binStat.uid, binStat.mode)) {
+      if (!binStat.isFile() || !isTrustedBinaryAndAncestors(canonicalDir) || !isTrustedBinaryAndAncestors(canonicalBin)) {
         continue;
       }
       accessSync(canonicalBin, constants.X_OK);
@@ -254,7 +282,20 @@ export const defaultGitWorktreeListRunner: GitWorktreeListRunner = async (
   try {
     const { stdout } = await execFileAsync(
       gitBin,
-      ["-C", mainRepoRoot, "-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null", "worktree", "list", "--porcelain", "-z"],
+      [
+        "-C",
+        mainRepoRoot,
+        "-c",
+        `safe.directory=${mainRepoRoot}`,
+        "-c",
+        "core.fsmonitor=",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "worktree",
+        "list",
+        "--porcelain",
+        "-z",
+      ],
       {
         cwd: mainRepoRoot,
         encoding: "utf8",
@@ -462,8 +503,12 @@ export async function evaluateWorktreeTrust(
     return { trusted: "undecided" };
   }
 
-  // Re-verify trust.json right before returning "yes" to narrow in-flight revocation races.
+  // Re-verify cwd identity and trust.json right before returning "yes" to narrow in-flight races.
   try {
+    const reCanonicalCwd = strictCanonicalizePath(cwd);
+    if (!reCanonicalCwd || !pathsMatch(reCanonicalCwd, candidate.canonicalCwd)) {
+      return { trusted: "undecided" };
+    }
     if (store.getEntry(cwd) !== null || !isMainRepoSubpathTrusted(store, candidate)) {
       return { trusted: "undecided" };
     }

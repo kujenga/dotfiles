@@ -354,6 +354,34 @@ describe("git worktree trust inheritance (integration)", () => {
     assert.deepEqual(result, { trusted: "undecided" });
   });
 
+  it("returns undecided if a symlinked cwd is retargeted mid-evaluation", async () => {
+    writeTrust({ [mainRepo]: true });
+    const wtSub = join(worktree, "retarget-src");
+    const otherDir = join(sandbox, "other-target");
+    mkdirSync(wtSub, { recursive: true });
+    mkdirSync(otherDir, { recursive: true });
+    const linkCwd = join(sandbox, "retarget-link");
+    symlinkSync(wtSub, linkCwd);
+    try {
+      const result = await evaluateWorktreeTrust(linkCwd, {
+        agentDir,
+        listWorktrees: async (root) => {
+          rmSync(linkCwd, { force: true });
+          symlinkSync(otherDir, linkCwd);
+          return [
+            { path: root, bare: false, prunable: false },
+            { path: worktree, bare: false, prunable: false },
+          ];
+        },
+      });
+      assert.deepEqual(result, { trusted: "undecided" });
+    } finally {
+      rmSync(linkCwd, { force: true });
+      rmSync(wtSub, { recursive: true, force: true });
+      rmSync(otherDir, { recursive: true, force: true });
+    }
+  });
+
   it("supports umask 002 group-writable worktree and .git while rejecting invalid back-pointers", async () => {
     const candidate = await inspectWorktreeCandidate(worktree);
     assert.ok(candidate);

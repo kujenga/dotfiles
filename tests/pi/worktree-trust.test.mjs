@@ -87,22 +87,32 @@ describe("git env and porcelain parsing helpers", () => {
     }
   });
 
-  it("skips git binaries in world-writable PATH dirs or inside untrustedToplevel", () => {
+  it("skips git binaries in world-writable, group-writable, or untrustedToplevel PATH dirs", () => {
     const tempDir = realpathSync(mkdtempSync(join(tmpdir(), "pi-wt-gitbin-")));
     try {
       const writableBin = join(tempDir, "writable-bin");
+      const groupBin = join(tempDir, "group-bin");
+      const groupParent = join(tempDir, "group-parent");
+      const nestedBin = join(groupParent, "bin");
       const wtDir = join(tempDir, "worktree");
       const wtBin = join(wtDir, "bin");
+      const stickyBin = join(tempDir, "sticky-bin");
       mkdirSync(writableBin, { recursive: true });
+      mkdirSync(stickyBin, { recursive: true });
+      mkdirSync(groupBin, { recursive: true });
+      mkdirSync(nestedBin, { recursive: true });
       mkdirSync(wtBin, { recursive: true });
-      for (const dir of [writableBin, wtBin]) {
+      for (const dir of [writableBin, stickyBin, groupBin, nestedBin, wtBin]) {
         const fakeGit = join(dir, "git");
         writeFileSync(fakeGit, "#!/bin/sh\nexit 0\n", "utf8");
         chmodSync(fakeGit, 0o755);
       }
       chmodSync(writableBin, 0o777);
+      chmodSync(stickyBin, 0o1777);
+      chmodSync(groupBin, 0o775);
+      chmodSync(groupParent, 0o775);
 
-      assert.equal(resolveTrustedGitBinary([writableBin, wtBin].join(delimiter), wtDir), null);
+      assert.equal(resolveTrustedGitBinary([writableBin, stickyBin, groupBin, nestedBin, wtBin].join(delimiter), wtDir), null);
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }

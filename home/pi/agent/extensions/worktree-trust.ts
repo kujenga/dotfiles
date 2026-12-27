@@ -98,15 +98,20 @@ function isTrustedBinaryAndAncestors(targetPath: string): boolean {
   }
   const currentUid = process.getuid();
   let current = targetPath;
+  let isLeaf = true;
   while (true) {
     try {
       const stat = lstatSync(current);
+      if (stat.isSymbolicLink()) {
+        return false;
+      }
       if (stat.uid !== 0 && stat.uid !== currentUid) {
         return false;
       }
-      // Reject group- or world-writable binaries/ancestors (unless sticky dir like /tmp).
-      const isStickyDir = stat.isDirectory() && (stat.mode & 0o1000) !== 0;
-      if (!isStickyDir && (stat.mode & 0o022) !== 0) {
+      // Only strict ancestors (e.g. /tmp) may be sticky group/world-writable; the binary
+      // and its immediate directory must never be group- or world-writable.
+      const isStickyAncestor = !isLeaf && stat.isDirectory() && (stat.mode & 0o1000) !== 0;
+      if (!isStickyAncestor && (stat.mode & 0o022) !== 0) {
         return false;
       }
     } catch {
@@ -117,6 +122,7 @@ function isTrustedBinaryAndAncestors(targetPath: string): boolean {
       return true;
     }
     current = parent;
+    isLeaf = false;
   }
 }
 
@@ -191,7 +197,12 @@ export function resolveTrustedGitBinary(
         continue;
       }
       const binStat = statSync(canonicalBin);
-      if (!binStat.isFile() || !isTrustedBinaryAndAncestors(canonicalDir) || !isTrustedBinaryAndAncestors(canonicalBin)) {
+      if (
+        !binStat.isFile() ||
+        !isTrustedBinaryAndAncestors(canonicalDir) ||
+        !isTrustedBinaryAndAncestors(dirname(canonicalBin)) ||
+        !isTrustedBinaryAndAncestors(canonicalBin)
+      ) {
         continue;
       }
       accessSync(canonicalBin, constants.X_OK);
@@ -282,20 +293,7 @@ export const defaultGitWorktreeListRunner: GitWorktreeListRunner = async (
   try {
     const { stdout } = await execFileAsync(
       gitBin,
-      [
-        "-C",
-        mainRepoRoot,
-        "-c",
-        `safe.directory=${mainRepoRoot}`,
-        "-c",
-        "core.fsmonitor=",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "worktree",
-        "list",
-        "--porcelain",
-        "-z",
-      ],
+      ["-C", mainRepoRoot, "-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null", "worktree", "list", "--porcelain", "-z"],
       {
         cwd: mainRepoRoot,
         encoding: "utf8",
@@ -327,8 +325,23 @@ function findNearestDotGit(startDir: string): string | null {
 }
 
 export function verifyGitdirBackPointer(candidate: WorktreeCandidate): boolean {
+  try {
+    for (const dir of [
+      candidate.mainRepoRoot,
+      candidate.commonDir,
+      dirname(candidate.gitDir),
+      candidate.gitDir,
+    ]) {
+      const stat = statSync(dir);
+      if (!stat.isDirectory() || !isTrustedOwnerAndNotWorldWritable(stat.uid, stat.mode)) {
+        return false;
+      }
+    }
+  } catch {
+    return false;
+  }
   const file = readBoundedRegularFile(join(candidate.gitDir, "gitdir"));
-  if (!file) {
+  if (!file || !isTrustedOwnerAndNotWorldWritable(file.uid, file.mode)) {
     return false;
   }
   const gitdirPointer = file.content.replace(/\r?\n$/u, "");
